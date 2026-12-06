@@ -369,8 +369,73 @@ public protocol Translator: Sendable {
   - 运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过，`./scripts/build_app.sh` 零警告零错误，并通过 `codesign --verify --deep --strict build/Transter.app`。
   - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 git commit（`perf(phase-10): cache sessions/filters, optimize hover OCR and reuse overlay views`）。
 
+### 阶段 11：代码拆词 + 离线词典音标多义 + 翻译缓存磁盘持久化
+- **11.1 代码驼峰 / 蛇形拆词（`IdentifierWordSplitter`）**
+  - 在 `TransterCore` 中实现纯函数拆词器，支持 `camelCase`（`fetchUserProfile` → `fetch user profile`）、连续大写缩写（`HTTPRequestURL` → `HTTP request URL`、`userID` → `user ID`）、`snake_case`（`max_retry_count` → `max retry count`）与连字符。
+  - 扩展 `EnglishWordExtractor` 支持提取包含下划线的代码标识符（`[A-Za-z]+(?:[_\-'’][A-Za-z]+)*`），并在 `HoverWordEngine` 中对需要拆词的标识符：用拆开的自然语言短语送翻译（胶囊左侧仍显示原标识符，右侧显示精准中文译文）。
+- **11.2 macOS 离线词典音标与多义补充（`SystemDictionaryLookup` + `DictionaryEntryParser`）**
+  - 使用 `CoreServices.DictionaryServices`（`DCSCopyTextDefinition`）实现协议 `DictionaryLookingUp: Sendable`，仅在目标语言为 `zh-Hans`、且为普通单个英文词（非多词短语/非拆词标识符）、且设置 `hoverUseDictionary == true`（默认开启）时优先查询。
+  - **已实测关键防坑**：本机 `DCSCopyTextDefinition(nil, "run", ...)` 会被汉语词典按拼音误匹配为 `瞤 rún （瞤）〈文〉...`！`DictionaryEntryParser` **必须严格校验**词条不能以 CJK 字符开头且词头与查询英文词一致（忽略大小写），否则视为误匹配返回 `nil` 回退到主翻译引擎。
+  - 成功匹配英汉词典条目（如 `architecture | BrE ..., AmE ... | noun ① ... ② ...`）时，提取音标（优先 `AmE` / `BrE`）+ 最多 3 个简明中文释义（剥离英文括号释义、拼音、`▸` 例句与 `‹...›` 搭配），拼成单行（如 `/tʃɑrdʒ/ 收取；费用；充电`）。
+- **11.3 翻译缓存持久化到磁盘（`TranslationCache` 容量 5000）**
+  - `TranslationCache` 默认容量扩为 `5000`，支持可选 `storageURL: URL?`（生产默认 `~/Library/Application Support/Transter/translation_cache.json`，测试可传临时目录或 `nil`）。
+  - 启动加载既有缓存；写入后采用防抖异步原子落盘（如 2 秒合并写盘），并提供 `flush()` 在应用退出前立即持久化。
+- **自动验收**：单元测试覆盖驼峰/缩写/蛇形拆词、真实与模拟词典解析（含 `"run"` 拼音碰撞防误判）、磁盘缓存读写与 5000 条容量上限及重载恢复；`swift test` 全通并提交 `feat(phase-11): identifier splitting, offline dictionary glosses, and persistent cache`。
+
 ---
 
-## 4. 后续 V2 扩展预留（本轮不实现）
-- **V2-B 系统音频实时字幕**：`SCStream` 采集系统音频 → macOS 26+ `SpeechAnalyzer`/`SpeechTranscriber` 流式转写 → 底部双语字幕栏。
-- **V2-C LLM 翻译引擎**：实现 `Translator` 协议的 `OpenAICompatibleTranslator`（支持本地 Ollama 及云端 API，Key 存钥匙串）。
+### 阶段 12：悬停快捷键（⌘⇧H）+ 前台应用黑名单 + 登录自启动
+- **12.1 多全局快捷键（`GlobalHotkeyManager`）**
+  - 重构 `GlobalHotkeyManager` 支持注册多组 Carbon 全局热键（按 `EventHotKeyID.id` 分发）：
+    - `⌘⇧T`（id = 1）：区域翻译启停；
+    - `⌘⇧H`（id = 2）：悬停翻译一键开关（菜单栏项同步展示 `⌘⇧H`）。
+- **12.2 前台应用不打扰黑名单**
+  - `AppSettings` 新增 `hoverExcludedBundleIDs: [String]`（默认空，向后兼容旧 JSON）。
+  - `HoverMonitor` 在触发查词前检查 `NSWorkspace.shared.frontmostApplication?.bundleIdentifier`，命中黑名单直接静默跳过。
+  - 菜单栏新增快捷操作「忽略当前应用（App名）」/「取消忽略当前应用」，一键增删并实时生效；设置页展示已忽略列表并支持移除/添加。
+- **12.3 登录时自动启动（`LaunchAtLoginManager`）**
+  - 使用 `ServiceManagement` 的 `SMAppService.mainApp` 封装开机自启状态读取与开关，正确处理 `.enabled` / `.requiresApproval` / 失败错误文案；设置页增加「登录时自动启动」Toggle。
+- **自动验收**：单元测试覆盖 `AppSettings` 黑名单与新字段兼容编解码、黑名单匹配逻辑；`swift test` 全通并提交 `feat(phase-12): hover shortcut, app exclusion list, and launch at login`。
+
+---
+
+### 阶段 13：辅助功能（`AXUIElement`）无录屏优先取词 + 混合模式
+- **13.1 辅助功能权限（`PermissionManager`）**
+  - 新增 `hasAccessibilityPermission()`（`AXIsProcessTrusted()`）、`requestAccessibilityPermission()` 与打开 `x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility`。
+- **13.2 `AccessibilityWordReader`（协议 `AccessibilityWordReading`）**
+  - 纯函数 `AXWordLocator`：给定一段文本与光标命中的字符偏移 `index`，向左右扩展定位完整的英文单词或代码标识符（复用 `EnglishWordExtractor`），同时返回其在原串中的 `NSRange`；对短文本标题（如单个英文按钮标签）支持直接命中。
+  - 实机读取器 `AccessibilityWordReader`：将 AppKit 光标坐标转 CG 全局左上坐标，调用 `AXUIElementCopyElementAtPosition`，忽略本进程自身 PID；优先通过 `kAXRangeForPositionParameterizedAttribute` + `kAXValueAttribute`（或 `kAXStringForRangeParameterizedAttribute`）+ `kAXBoundsForRangeParameterizedAttribute` 取精准单词与屏幕框（转换回 AppKit 坐标）。
+- **13.3 混合取词管线与设置（`HoverCaptureMode`）**
+  - 新增 `public enum HoverCaptureMode: String, Codable, Sendable { case hybrid, accessibilityOnly, ocrOnly }`，默认 `.hybrid`。
+  - `HoverWordEngine` 支持注入可选 `axReader` 与 `mode`：
+    - `.hybrid`：优先尝试 AX 零录屏取词；若 AX 未授权或当前控件取不到英文词（图片/视频/Canvas/游戏），自动无缝回退至现有 ScreenCaptureKit + Vision OCR！
+    - `.accessibilityOnly`：仅使用 AX，完全不调用 ScreenCaptureKit、不要求屏幕录制权限。
+    - `.ocrOnly`：仅使用 ScreenCaptureKit + Vision OCR。
+  - `AppCoordinator` 与 `StatusBarController` 按当前 `hoverCaptureMode` 检查对应权限；设置页新增「悬停取词方式」选择与辅助功能授权引导按钮。
+- **自动验收**：单元测试覆盖 `AXWordLocator` 光标偏移边界取词与代码标识符定位、混合模式「AX 命中不调截屏 OCR」「AX 返回 nil 回退 OCR」「仅 AX 模式不调截屏」三种路径；`swift test` 全通并提交 `feat(phase-13): accessibility-first hybrid hover word lookup`。
+
+---
+
+### 阶段 14：V2 扩展 — OpenAI 兼容 / Ollama 大模型引擎 + 系统音频实时双语字幕
+- **14.1 Keychain 密钥存储 + OpenAI 兼容 / Ollama 引擎**
+  - `KeychainStore`：基于 `Security.framework` 安全存取 LLM API Key（绝不存 `UserDefaults`），提供可测试协议。
+  - `LLMTranslator`（`actor`，遵循 `Translator` 协议）：支持配置 `baseURL`（默认 `http://localhost:11434/v1`）、`model`（默认 `qwen2.5:7b`）与可选 Bearer API Key；发往 `/chat/completions`，要求严格 JSON 字符串数组返回并按输入条数校验（支持剥离 markdown 代码块包裹），请求超时 12 秒。
+  - `FallbackTranslator`（遵循 `Translator` 协议）：主引擎（`LLMTranslator`）超时或报错时自动回退至 `AppleTranslator`，保证翻译不中断。
+  - `AppSettings` 与 `SettingsView` 新增引擎切换（Apple 本地翻译 / OpenAI 兼容 & Ollama）、Base URL、Model、API Key（存钥匙串）。
+- **14.2 系统音频实时双语字幕**
+  - `Resources/Info.plist` 补充 `NSSpeechRecognitionUsageDescription`。
+  - `SystemAudioCapture`：基于 `SCStream`（`capturesAudio = true`、`excludesCurrentProcessAudio = true`）采集系统音频 PCM 缓冲并安全启停。
+  - `SpeechTranscribing` 协议 + `AppleSpeechTranscriber`：在 `#available(macOS 26.0, *)` 优先使用 `SpeechAnalyzer` + `SpeechTranscriber`（可查 SDK `/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/Speech.framework/Modules/Speech.swiftmodule/arm64e-apple-macos.swiftinterface`），macOS 15 回退 `SFSpeechRecognizer`（`requiresOnDeviceRecognition = true`）。
+  - `LiveAudioSubtitlePipeline`（actor）：接收流式 `TranscriptSegment(text, isFinal)`，实时展示灰色临时原文；句子定稿（或文本稳定防抖）后调用当前 `Translator` + `TranslationCache` 生成双语字幕，保留最近 3 条 `SubtitleEntry`。
+  - `SubtitlePanel`（`@MainActor`）：屏幕底部居中、无边框、不抢焦点、鼠标穿透、`sharingType = .none`、`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]`，复用视图展示最近 2–3 条双语字幕（临时句灰字、定稿句原文 + 高亮译文）。
+  - 菜单栏新增「开启系统音频字幕 / 停止系统音频字幕」及设置页音频源语言（默认 `en-US`，支持 `ja-JP`、`ko-KR`、`zh-Hans`）。
+- **最终自动验收（阶段 14 完成后）**：
+  - 单元测试覆盖 `LLMTranslator` JSON 解析/代码块剥离/长度校验/Mock HTTP 超时回退 `FallbackTranslator`、以及 `LiveAudioSubtitlePipeline` 临时结果与定稿双语翻译、3 条滚动窗口与缓存复用。
+  - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过（零警告零错误）。
+  - `./scripts/build_app.sh`、`plutil -lint build/Transter.app/Contents/Info.plist` 与 `codesign --verify --deep --strict build/Transter.app` 全部通过。
+  - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 `feat(phase-14): LLM/Ollama translator and live system audio subtitles`。
+
+---
+
+## 4. 全部规划状态
+阶段 1–14 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词及 V2（大模型引擎 + 系统音频字幕）。

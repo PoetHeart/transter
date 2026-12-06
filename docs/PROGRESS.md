@@ -10,6 +10,10 @@
 - [x] **Phase 8**: `SettingsView` + `AppSettings`, `README.md`, full release build & test verification
 - [x] **Phase 9**: Global hover English word single-line translation (`HoverWordLookup`, `HoverTooltipPanel`, `HoverMonitor`, settings & unit tests)
 - [x] **Phase 10**: Performance & responsiveness optimizations (session/filter/stream caching, blank precheck, fast-then-accurate OCR, spatial word cache, reusable overlay/AppKit tooltip, event-driven hover monitor, case-normalized word cache)
+- [ ] **Phase 11**: Identifier camelCase/snake_case splitting, macOS offline `DictionaryServices` phonetics & multi-sense glosses, and 5000-entry persistent disk `TranslationCache`
+- [ ] **Phase 12**: Global hover toggle hotkey (`⌘⇧H`), frontmost-app exclusion blacklist, and `SMAppService` Launch at Login
+- [ ] **Phase 13**: Accessibility (`AXUIElement`) zero-screen-recording hover word lookup + Hybrid / AX-only / OCR-only mode switching
+- [ ] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
