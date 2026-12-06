@@ -5,7 +5,7 @@
 - [x] **Phase 3**: Multi-display region selection (`RegionSelector`) & coordinate conversion + unit tests
 - [x] **Phase 4**: ScreenCaptureKit capture (`ScreenCapturer`), Vision OCR (`TextRecognizer`), paragraph merging (`LineMerger`) + unit tests
 - [x] **Phase 5**: Language detection (`LanguageDetector`), Apple Translation (`AppleTranslator`), LRU cache (`TranslationCache`) + unit tests
-- [ ] **Phase 6**: Non-activating click-through overlay (`OverlayPanel`, `OverlayView` in overlay & panel modes)
+- [x] **Phase 6**: Non-activating click-through overlay (`OverlayPanel`, `OverlayView` in overlay & panel modes)
 - [ ] **Phase 7**: `ChangeDetector`, `LiveRegionPipeline` actor, global hotkey (`⌘⇧T`) + pipeline & detector unit tests
 - [ ] **Phase 8**: `SettingsView` + `AppSettings`, `README.md`, full release build & test verification
 
@@ -21,3 +21,5 @@
 阶段 4 · 使用完整 Xcode 工具链运行 SwiftPM，swift build 和 swift test 通过（4 项），含真实 Vision 双行识别和坐标断言。CLT 增量测试构建出现 TestingMacros 缺失。
 
 阶段 5 · swift build、swift test（6 项）通过，覆盖中英日识别、简繁区分和 500 条 LRU 淘汰。
+
+阶段 6 · swift build、swift test（6 项）通过，覆盖和卡片视图编译通过。穿透、焦点、Space 与自捕获待 GUI 验收。
