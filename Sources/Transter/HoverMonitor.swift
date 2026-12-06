@@ -88,14 +88,14 @@ final class HoverMonitor {
             let cursor = NSEvent.mouseLocation
             self.lookupTask = Task { @MainActor in
                 do {
-                    guard NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
+                    guard !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
                           let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }),
                           let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
                           let area = CoordinateConverter.hoverRegion(cursor: cursor, screen: screen.frame,
                                                                     displayID: id, scale: screen.backingScaleFactor),
                           let hit = try await lookup(area.region, area.cursorInRegion) else { return }
                     try Task.checkCancellation()
-                    guard NSEvent.mouseLocation == cursor,
+                    guard !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor,
                           !settings.hoverRequireOptionKey || NSEvent.modifierFlags.contains(.option) else { return }
                     self.displayedWord = hit.wordScreenRect
                     self.tooltip.show(hit, in: screen.visibleFrame)

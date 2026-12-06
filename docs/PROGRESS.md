@@ -11,7 +11,7 @@
 - [x] **Phase 9**: Global hover English word single-line translation (`HoverWordLookup`, `HoverTooltipPanel`, `HoverMonitor`, settings & unit tests)
 - [x] **Phase 10**: Performance & responsiveness optimizations (session/filter/stream caching, blank precheck, fast-then-accurate OCR, spatial word cache, reusable overlay/AppKit tooltip, event-driven hover monitor, case-normalized word cache)
 - [x] **Phase 11**: Identifier camelCase/snake_case splitting, macOS offline `DictionaryServices` phonetics & multi-sense glosses, and 5000-entry persistent disk `TranslationCache`
-- [ ] **Phase 12**: Global hover toggle hotkey (`⌘⇧H`), frontmost-app exclusion blacklist, and `SMAppService` Launch at Login
+- [x] **Phase 12**: Global hover toggle hotkey (`⌘⇧H`), frontmost-app exclusion blacklist, and `SMAppService` Launch at Login
 - [ ] **Phase 13**: Accessibility (`AXUIElement`) zero-screen-recording hover word lookup + Hybrid / AX-only / OCR-only mode switching
 - [ ] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
 
@@ -55,6 +55,10 @@
 
 完整 Xcode 下 swift build、swift test 零警告零错误，25 项通过。实机确认 run 返回「瞤 rún」，解析器拒绝该词头。测试覆盖拆词、三义释义、LRU 5000 条淘汰和缓存重载。
 
+### 阶段 12
+
+完整 Xcode 下 swift build、swift test 零警告零错误，26 项通过。已覆盖旧设置迁移、Bundle ID 精确匹配与持久化。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -71,3 +75,4 @@
 - [ ] 对未安装的语言包取消下载，再次悬停，确认 60 秒冷却期内不会重复提示；下载后再次悬停验证系统译文。
 
 - [ ] 阶段 10：对同一静态选区和滚动页面分别测量 CPU、GPU、内存与查词延迟。切换应用、点击和滚动后在旧词位置重新查词，核验浮层内容。反复启停、切换选区和卡片模式，检查捕获流释放、卡片高度和浮层穿透。
+- [ ] 阶段 12：验证 ⌘⇧H、菜单忽略前台应用和登录项审批、注销后启动。

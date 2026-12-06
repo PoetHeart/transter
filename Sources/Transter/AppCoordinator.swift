@@ -35,8 +35,8 @@ final class AppCoordinator: NSObject, ObservableObject {
         self.overlay = overlay
         super.init()
         configureHover()
-        if !hotkey.register(action: { [weak self] in self?.toggle() }) {
-            status.message("快捷键已被占用，请使用菜单选区。")
+        if !hotkey.register(region: { [weak self] in self?.toggle() }, hover: { [weak self] in self?.toggleHover() }) {
+            status.message("部分快捷键注册失败，请使用菜单。")
         }
     }
     func flushCache() async {
@@ -119,6 +119,13 @@ final class AppCoordinator: NSObject, ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
+    @objc func toggleExclusion(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        var new = preferences
+        if new.excludes(id) { new.hoverExcludedBundleIDs.removeAll { $0.caseInsensitiveCompare(id) == .orderedSame } }
+        else { new.hoverExcludedBundleIDs.append(id) }
+        apply(new)
+    }
     @objc func toggleHover() {
         var new = preferences
         if !PermissionManager.hasScreenRecordingPermission() {
@@ -174,7 +181,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     func apply(_ new: AppSettings) {
         let restart = preferences.target != new.target || preferences.interval != new.interval
         let hoverChanged = preferences.hoverEnabled != new.hoverEnabled || preferences.hoverDelay != new.hoverDelay ||
-            preferences.hoverRequireOptionKey != new.hoverRequireOptionKey || preferences.target != new.target
+            preferences.hoverExcludedBundleIDs != new.hoverExcludedBundleIDs || preferences.hoverRequireOptionKey != new.hoverRequireOptionKey || preferences.target != new.target
         preferences = new
         new.save()
         if hoverChanged || status.needsHoverPermission { configureHover() }

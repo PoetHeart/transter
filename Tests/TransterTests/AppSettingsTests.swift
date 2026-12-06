@@ -16,3 +16,12 @@ import TransterCore
     settings.save(to: store)
     #expect(AppSettings.load(from: store) == settings)
 }
+
+@Test func exclusionSettingsMigration() throws {
+    var settings = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"target":"ja","interval":0.5,"mode":"overlay","fontSize":16,"opacity":0.8}"#.utf8))
+    #expect(settings.hoverExcludedBundleIDs.isEmpty && settings.hoverUseDictionary)
+    settings.hoverExcludedBundleIDs = ["com.example.Reader"]
+    let restored = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+    #expect(restored.excludes("com.example.reader"))
+    #expect(!restored.excludes("com.example") && !restored.excludes(nil))
+}

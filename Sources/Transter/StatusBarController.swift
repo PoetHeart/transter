@@ -1,9 +1,18 @@
 import AppKit
 
 @MainActor
-final class StatusBarController {
+final class StatusBarController: NSObject, NSMenuDelegate {
+    private weak var coordinator: AppCoordinator?
+    private let exclusion = NSMenuItem()
+    func menuWillOpen(_ menu: NSMenu) {
+        let app = NSWorkspace.shared.frontmostApplication
+        exclusion.representedObject = app?.bundleIdentifier
+        exclusion.isEnabled = app?.bundleIdentifier != nil
+        let action = coordinator?.preferences.excludes(app?.bundleIdentifier) == true ? "取消忽略当前应用" : "忽略当前应用"
+        exclusion.title = "\(action)（\(app?.localizedName ?? "未知应用")）"
+    }
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let hoverItem: NSMenuItem
+    private var hoverItem = NSMenuItem()
     private let permissionHint = NSMenuItem()
     var needsHoverPermission: Bool { !permissionHint.isHidden }
 
@@ -14,7 +23,7 @@ final class StatusBarController {
         item.button?.alphaValue = permitted && (hoverActive || regionActive) ? 1.0 : 0.45
     }
 
-    private let stopItem: NSMenuItem
+    private var stopItem = NSMenuItem()
 
     private let feedback = NSMenuItem()
     func message(_ text: String?) {
@@ -24,11 +33,19 @@ final class StatusBarController {
     }
 
     init(target: AppCoordinator) {
+        super.init()
+        coordinator = target
         item.button?.image = StatusBarIcon.makeImage()
         let menu = NSMenu()
         menu.autoenablesItems = false
         hoverItem = menu.addItem(withTitle: "悬停翻译英文单词", action: #selector(target.toggleHover), keyEquivalent: "")
         hoverItem.target = target
+        hoverItem.keyEquivalent = "h"
+        hoverItem.keyEquivalentModifierMask = [.command, .shift]
+        exclusion.action = #selector(target.toggleExclusion(_:))
+        exclusion.target = target
+        menu.addItem(exclusion)
+        menu.delegate = self
         permissionHint.title = "点击悬停翻译开关以授权屏幕录制"
         permissionHint.isEnabled = false
         menu.addItem(permissionHint)

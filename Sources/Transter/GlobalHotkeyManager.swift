@@ -3,23 +3,29 @@ import Foundation
 
 @MainActor
 final class GlobalHotkeyManager {
-    private var hotkey: EventHotKeyRef?
+    private var registrations: [EventHotKeyRef] = []
     private var handler: EventHandlerRef?
-    private static var action: (() -> Void)?
-    func register(action: @escaping () -> Void) -> Bool {
-        let id = EventHotKeyID(signature: 0x54525354, id: 1)
+    private static var actions: [UInt32: () -> Void] = [:]
+    func register(region: @escaping () -> Void, hover: @escaping () -> Void) -> Bool {
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var received = EventHotKeyID()
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                     nil, MemoryLayout<EventHotKeyID>.size, nil, &received) == noErr,
-                  received.signature == 0x54525354, received.id == 1 else { return OSStatus(eventNotHandledErr) }
-            Task { @MainActor in GlobalHotkeyManager.action?() }
+                  received.signature == 0x54525354, [1, 2].contains(received.id) else { return OSStatus(eventNotHandledErr) }
+            let id = received.id
+            Task { @MainActor in GlobalHotkeyManager.actions[id]?() }
             return noErr
         }, 1, &event, nil, &handler)
         guard status == noErr else { return false }
-        Self.action = action
-        return RegisterEventHotKey(UInt32(kVK_ANSI_T), UInt32(cmdKey | shiftKey), id,
-                                   GetApplicationEventTarget(), 0, &hotkey) == noErr
+        Self.actions = [1: region, 2: hover]
+        for (id, key) in [(1, kVK_ANSI_T), (2, kVK_ANSI_H)] {
+            var ref: EventHotKeyRef?
+            if RegisterEventHotKey(UInt32(key), UInt32(cmdKey | shiftKey), EventHotKeyID(signature: 0x54525354, id: UInt32(id)),
+                                   GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
+                registrations.append(ref)
+            }
+        }
+        return registrations.count == 2
     }
 }

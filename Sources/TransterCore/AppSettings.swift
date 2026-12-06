@@ -2,6 +2,7 @@ import Foundation
 
 public struct AppSettings: Equatable, Codable, Sendable {
     public var hoverUseDictionary: Bool = true
+    public var hoverExcludedBundleIDs: [String] = []
     public var target = Defaults.targetLanguage
     public var interval = 0.5
     public var mode = DisplayMode.overlay
@@ -15,6 +16,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hoverUseDictionary = try values.decodeIfPresent(Bool.self, forKey: .hoverUseDictionary) ?? hoverUseDictionary
+        hoverExcludedBundleIDs = try values.decodeIfPresent([String].self, forKey: .hoverExcludedBundleIDs) ?? hoverExcludedBundleIDs
         target = try values.decode(String.self, forKey: .target)
         interval = try values.decode(Double.self, forKey: .interval)
         mode = try values.decode(DisplayMode.self, forKey: .mode)
@@ -23,6 +25,11 @@ public struct AppSettings: Equatable, Codable, Sendable {
         hoverEnabled = try values.decodeIfPresent(Bool.self, forKey: .hoverEnabled) ?? hoverEnabled
         hoverRequireOptionKey = try values.decodeIfPresent(Bool.self, forKey: .hoverRequireOptionKey) ?? hoverRequireOptionKey
         hoverDelay = min(0.6, max(0.1, try values.decodeIfPresent(Double.self, forKey: .hoverDelay) ?? hoverDelay))
+    }
+
+    public func excludes(_ bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        return hoverExcludedBundleIDs.contains { $0.caseInsensitiveCompare(bundleID) == .orderedSame }
     }
 
     public var style: OverlayStyle {
