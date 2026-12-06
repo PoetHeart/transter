@@ -40,14 +40,14 @@ final class AppCoordinator: NSObject, ObservableObject {
         }
     }
     private func toggle() {
-        if status.stopItem.isEnabled { stop() } else { selectRegion() }
+        if selecting || region != nil { stop() } else { selectRegion() }
     }
     @objc func selectRegion() {
         stop()
         guard PermissionManager.ensurePermission() else { return }
-        status.stopItem.isEnabled = true
         selecting = true
         hover.stop()
+        refreshStatus()
         selector.begin { [weak self] region in
             guard let self else { return }
             if let region { start(region) } else { stop() }
@@ -56,7 +56,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     private func start(_ region: ScreenRegion) {
         stop()
         self.region = region
-        status.stopItem.isEnabled = true
+        refreshStatus()
         overlay.show([], region: region, style: preferences.style)
         let token = session
         let capture = RegionStreamCapture(screenshots: capturer)
@@ -73,6 +73,7 @@ final class AppCoordinator: NSObject, ObservableObject {
                     overlay.show(result, region: region, style: preferences.style)
                 } failure: { [weak self] error in
                     guard let self, token == session else { return }
+                    refreshStatus()
                     status.message(error.localizedDescription)
                     if case TranslationFailure.languagePackNotInstalled(let source, let target) = error {
                         do { _ = try await languages.perform(source: source, target: target) }
@@ -98,7 +99,7 @@ final class AppCoordinator: NSObject, ObservableObject {
         region = nil
         blocks = []
         overlay.hide()
-        status.stopItem.isEnabled = false
+        refreshStatus()
         status.message(nil)
     }
     @objc func settings() {
@@ -132,7 +133,7 @@ final class AppCoordinator: NSObject, ObservableObject {
         downloadTask = nil
         hoverDownload.cancel()
         let permitted = PermissionManager.hasScreenRecordingPermission()
-        status.setHover(enabled: preferences.hoverEnabled, needsPermission: preferences.hoverEnabled && !permitted)
+        defer { refreshStatus(permitted: permitted) }
         guard preferences.hoverEnabled, permitted, !selecting, preferences.target != "en" else { return }
         hover.start(settings: preferences, invalidate: { [hoverEngine] in
             Task { await hoverEngine.invalidateSpatialCache() }
@@ -143,7 +144,13 @@ final class AppCoordinator: NSObject, ObservableObject {
         } failure: { [weak self] error in self?.hoverFailed(error) }
     }
 
+    private func refreshStatus(permitted: Bool = PermissionManager.hasScreenRecordingPermission()) {
+        status.update(hoverEnabled: preferences.hoverEnabled, hoverActive: hover.isMonitoring,
+                      regionActive: selecting || region != nil, permitted: permitted)
+    }
+
     private func hoverFailed(_ error: Error) {
+        refreshStatus()
         status.message(error.localizedDescription)
         guard case TranslationFailure.languagePackNotInstalled(let source, let target) = error,
               downloadTask == nil, ContinuousClock.now >= nextDownload else { return }

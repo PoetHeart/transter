@@ -7,12 +7,14 @@ final class StatusBarController {
     private let permissionHint = NSMenuItem()
     var needsHoverPermission: Bool { !permissionHint.isHidden }
 
-    func setHover(enabled: Bool, needsPermission: Bool) {
-        hoverItem.state = enabled ? .on : .off
-        permissionHint.isHidden = !needsPermission
+    func update(hoverEnabled: Bool, hoverActive: Bool, regionActive: Bool, permitted: Bool) {
+        hoverItem.state = hoverEnabled ? .on : .off
+        permissionHint.isHidden = !hoverEnabled || permitted
+        stopItem.isEnabled = regionActive
+        item.button?.alphaValue = permitted && (hoverActive || regionActive) ? 1.0 : 0.45
     }
 
-    let stopItem: NSMenuItem
+    private let stopItem: NSMenuItem
 
     private let feedback = NSMenuItem()
     func message(_ text: String?) {
@@ -22,7 +24,7 @@ final class StatusBarController {
     }
 
     init(target: AppCoordinator) {
-        item.button?.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Transter")
+        item.button?.image = StatusBarIcon.makeImage()
         let menu = NSMenu()
         menu.autoenablesItems = false
         hoverItem = menu.addItem(withTitle: "悬停翻译英文单词", action: #selector(target.toggleHover), keyEquivalent: "")

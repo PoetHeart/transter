@@ -6,6 +6,7 @@ final class HoverMonitor {
     let tooltip = HoverTooltipPanel()
     private var globalMonitor: Any?
     private var localMonitor: Any?
+    var isMonitoring: Bool { globalMonitor != nil || localMonitor != nil }
     private var pending: DispatchWorkItem?
     private var scheduledAt: CGPoint?
     private var lookupTask: Task<Void, Never>?
