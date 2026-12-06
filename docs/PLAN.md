@@ -1,0 +1,316 @@
+# Transter — macOS 实时屏幕翻译工具 实施计划（Codex CLI 执行版）
+
+## 0. 目标与范围
+
+做一个类似 Translix 的 macOS 菜单栏实时屏幕翻译应用。
+
+- **当前执行范围（MVP，阶段 1–8）**：框选屏幕区域 → 定时截屏 → 画面/文本变化检测 → 本地 OCR → 本地翻译 → 半透明无干扰浮层显示译文 + 全局快捷键 + 设置面板 + 完整测试与打包脚本。
+- **暂不执行（V2，仅在用户另行要求时实现）**：鼠标悬停翻译、系统音频实时字幕、LLM/Ollama 翻译引擎。
+- **默认设定**：
+  - Bundle ID：`com.alec.transter`
+  - 界面语言：简体中文
+  - 默认翻译目标语言：简体中文（`zh-Hans`）
+  - SwiftPM 部署目标：`.macOS(.v15)`，在需要时使用 `if #available(macOS 26.0, *)` 调用新 API。
+
+---
+
+## 1. 目标拆分与目录结构
+
+为保证 `swift test` 能稳定测试所有核心逻辑（不依赖启动 `NSApplication` 主事件循环），拆分为 **库目标 `TransterCore`** + **可执行目标 `Transter`** + **测试目标 `TransterTests`**：
+
+```text
+transter/
+├── AGENTS.md
+├── Package.swift
+├── README.md
+├── docs/
+│   ├── PLAN.md
+│   └── PROGRESS.md
+├── Resources/
+│   ├── Info.plist                  # LSUIElement=YES, bundle id, 权限文案
+│   └── Transter.entitlements       # 不开沙盒（MVP）
+├── scripts/
+│   ├── build_app.sh                # swift build -c release → build/Transter.app → codesign
+│   └── run.sh                      # 调用 build_app.sh 后 open build/Transter.app
+├── Sources/
+│   ├── TransterCore/
+│   │   ├── Models/
+│   │   │   ├── ScreenRegion.swift      # 选区模型 + AppKit/CG/Vision 坐标转换工具
+│   │   │   ├── RecognizedLine.swift    # OCR 行与段落合并逻辑
+│   │   │   ├── TranslatedBlock.swift   # 渲染给浮层的译文块
+│   │   │   └── AppSettings.swift       # 设置模型与 UserDefaults 持久化
+│   │   ├── Capture/
+│   │   │   ├── ScreenCapturing.swift   # protocol ScreenCapturing
+│   │   │   └── ScreenCapturer.swift    # ScreenCaptureKit 实现
+│   │   ├── OCR/
+│   │   │   ├── TextRecognizing.swift   # protocol TextRecognizing
+│   │   │   ├── TextRecognizer.swift    # Vision VNRecognizeTextRequest 实现
+│   │   │   └── LineMerger.swift        # 行合并为段落（纯逻辑，重点单测）
+│   │   ├── Translation/
+│   │   │   ├── Translator.swift        # protocol Translator + LanguageDetecting
+│   │   │   ├── LanguageDetector.swift  # NLLanguageRecognizer 实现
+│   │   │   ├── AppleTranslator.swift   # Apple Translation 框架实现
+│   │   │   └── TranslationCache.swift  # LRU 缓存（容量 500）
+│   │   └── Pipeline/
+│   │       ├── ChangeDetector.swift    # 32x32 灰度 dHash + 文本归一化去重
+│   │       └── LiveRegionPipeline.swift# actor：定时采集→去重→OCR→翻译→回调渲染
+│   └── Transter/
+│       ├── App/
+│       │   ├── TransterApp.swift       # @main，NSApplication (.accessory)
+│       │   ├── AppCoordinator.swift    # 串联菜单栏、选区、管线、浮层、快捷键、设置
+│       │   └── StatusBarController.swift
+│       ├── Permissions/
+│       │   └── PermissionManager.swift # 屏幕录制权限检测与引导
+│       ├── Capture/
+│       │   └── RegionSelector.swift    # 多屏全屏透明选区窗口（Esc 取消）
+│       ├── Overlay/
+│       │   ├── OverlayPanel.swift      # 无边框、置顶、穿透、sharingType = .none
+│       │   └── OverlayView.swift       # SwiftUI 渲染（覆盖模式 / 侧栏模式）
+│       ├── Hotkey/
+│       │   └── GlobalHotkeyManager.swift # Carbon RegisterEventHotKey (⌘⇧T)
+│       ├── Translation/
+│       │   └── LanguagePackDownloadWindow.swift # SwiftUI .translationTask 触发语言包下载
+│       └── Settings/
+│           └── SettingsView.swift
+└── Tests/
+    └── TransterTests/
+        ├── CoordinateConversionTests.swift
+        ├── LineMergerTests.swift
+        ├── ChangeDetectorTests.swift
+        ├── TranslationCacheTests.swift
+        ├── TextRecognizerTests.swift       # CoreGraphics 动态绘制英文图片喂给 Vision
+        └── LiveRegionPipelineTests.swift   # 使用 Mock 端到端验证去重/缓存/并发防重入
+```
+
+---
+
+## 2. 核心协议与数据流
+
+```text
+定时器 (0.3s–2.0s，默认 0.5s)
+  │
+  ▼
+ScreenCapturer.capture(region:, excludedWindowIDs:) -> SendableCGImage
+  │
+  ▼
+ChangeDetector.hasImageChanged(image) ── 否 ──► 跳过
+  │ 是
+  ▼
+TextRecognizer.recognize(image, in: region) -> [RecognizedLine]
+  │
+  ▼
+LineMerger.merge(lines) -> [TextParagraph]
+  │
+  ▼
+ChangeDetector.hasTextChanged(paragraphs) ── 否 ──► 跳过
+  │ 是
+  ▼
+LanguageDetector.detect(text) ── 与目标语言相同 ──► 保留原文或跳过翻译
+  │ 不同
+  ▼
+TranslationCache 查缓存 ── 命中 ──► 直接组装 TranslatedBlock
+  │ 未命中
+  ▼
+Translator.translate(texts, from:, to:) ──► 写缓存 ──► OverlayPanel 渲染
+```
+
+关键类型签名（`TransterCore` 公共接口）：
+
+```swift
+public struct SendableCGImage: @unchecked Sendable {
+    public let cgImage: CGImage
+    public init(_ cgImage: CGImage) { self.cgImage = cgImage }
+}
+
+public struct ScreenRegion: Sendable, Equatable {
+    /// AppKit 全局坐标（左下原点，单位 pt），方便直接给 NSPanel 定位
+    public let appKitRect: CGRect
+    /// 对应显示器的 CGDirectDisplayID
+    public let displayID: CGDirectDisplayID
+    /// 选区在该显示器局部 CG 坐标（左上原点，单位 pt），给 SCStreamConfiguration.sourceRect 用
+    public let displayLocalCGRect: CGRect
+    /// 该显示器的 backingScaleFactor
+    public let scaleFactor: CGFloat
+}
+
+public struct RecognizedLine: Sendable, Equatable {
+    public let text: String
+    /// 相对于选区的坐标（左上原点，单位 pt，范围在 0...region.width / height）
+    public let rectInRegion: CGRect
+    public let confidence: Float
+}
+
+public struct TextParagraph: Sendable, Equatable {
+    public let text: String
+    public let rectInRegion: CGRect
+}
+
+public struct TranslatedBlock: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let sourceText: String
+    public let translatedText: String
+    public let rectInRegion: CGRect
+}
+
+public protocol ScreenCapturing: Sendable {
+    func capture(region: ScreenRegion, excludingWindowIDs: Set<CGWindowID>) async throws -> SendableCGImage
+}
+
+public protocol TextRecognizing: Sendable {
+    func recognize(_ image: SendableCGImage, regionSize: CGSize) async throws -> [RecognizedLine]
+}
+
+public protocol LanguageDetecting: Sendable {
+    func dominantLanguage(for text: String) -> Locale.Language?
+}
+
+public protocol Translator: Sendable {
+    var id: String { get }
+    func translate(
+        _ texts: [String],
+        from source: Locale.Language?,
+        to target: Locale.Language
+    ) async throws -> [String]
+}
+```
+
+> 坐标系说明：把 `RecognizedLine` 和 `TranslatedBlock` 的坐标统一成**相对于选区左上角的 pt 坐标 (`rectInRegion`)**，这样：
+> 1. Vision 归一化坐标 `(x, y, w, h)`（左下原点）转 `rectInRegion`（左上原点）只需：`CGRect(x: box.minX * regionSize.width, y: (1 - box.maxY) * regionSize.height, width: box.width * regionSize.width, height: box.height * regionSize.height)`。
+> 2. SwiftUI `OverlayView` 原点也是左上角，直接按 `rectInRegion` 布局即可，不需要反复翻 Y 轴！
+
+---
+
+## 3. 分阶段任务与验收标准
+
+### 阶段 1：项目骨架 + 菜单栏 + 打包脚本
+- 创建 `Package.swift`（`swift-tools-version: 6.0`，`.macOS(.v15)`，targets：`TransterCore`、`Transter`、`TransterTests`，均开启 Swift 6 语言模式）。
+- 创建 `Resources/Info.plist`：`CFBundleIdentifier = com.alec.transter`，`LSUIElement = true`，`NSScreenCaptureUsageDescription` 等说明。
+- 创建 `Resources/Transter.entitlements`（空 dict，不开 App Sandbox）。
+- 实现 `TransterApp.swift`（`NSApplication.shared.setActivationPolicy(.accessory)`，通过 `AppDelegate` 启动 `AppCoordinator`）。
+- 实现 `StatusBarController.swift`：SF Symbol `character.bubble`，菜单项：
+  - `选择区域翻译`（快捷键提示 `⌘⇧T`）
+  - `停止翻译`（空闲时禁用）
+  - 分隔线
+  - `设置…`
+  - `退出 Transter`
+- 实现 `scripts/build_app.sh` 与 `scripts/run.sh`（给 `chmod +x`）：
+  - `build_app.sh`：执行 `swift build -c release`，组装 `build/Transter.app/Contents/{MacOS/Transter,Resources,Info.plist}`，检测钥匙串中是否存在 `Transter Dev` 签名身份，有则使用，没有则用 `codesign --force --deep --sign -` 并打印黄色警告提示如何创建固定签名证书。
+- **自动验收（Codex 执行）**：
+  - `swift build` 和 `swift test` 通过。
+  - `./scripts/build_app.sh` 成功产出 `build/Transter.app`，`plutil -lint build/Transter.app/Contents/Info.plist` 通过，`codesign --verify --deep --strict build/Transter.app` 通过。
+- **人工验收**：运行 `./scripts/run.sh`，菜单栏出现图标，Dock 无图标，可正常退出。
+
+### 阶段 2：权限管理与引导
+- 实现 `PermissionManager.swift`：
+  - `hasScreenRecordingPermission() -> Bool`（调用 `CGPreflightScreenCaptureAccess()`）
+  - `requestScreenRecordingPermission() -> Bool`（调用 `CGRequestScreenCaptureAccess()`）
+  - `openScreenRecordingSettings()`（打开 `x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture`）
+  - 权限未授予时弹出简洁的 `NSAlert`，说明需要在「系统设置 → 隐私与安全性 → 屏幕录制」中勾选 Transter 并重启应用，提供「打开系统设置」按钮。
+- 启动「选择区域翻译」前先检查权限；未授权则引导并中止选区。
+- **自动验收**：`swift build` & `swift test` 通过。
+- **人工验收**：首次点击选区弹出权限引导，授权并重启后不再提示。
+
+### 阶段 3：多屏区域选择与坐标转换
+- 在 `TransterCore/Models/ScreenRegion.swift` 实现纯函数坐标转换器 `CoordinateConverter`：
+  - 给定主屏高度（AppKit 全局坐标基准）、目标屏的 AppKit `frame`、用户拖出的 AppKit `selectionRect` 和 `scaleFactor`，计算出 `displayLocalCGRect`（供 ScreenCaptureKit 使用）并裁剪到目标屏幕边界内。
+- 实现 `RegionSelector.swift`：
+  - 为 `NSScreen.screens` 的每块屏幕创建一个覆盖全屏的透明无边框 `NSWindow`（`level = .screenSaver`，半透明暗色遮罩，十字光标）。
+  - 拖动时高亮选区矩形并显示宽高尺寸标签；松开鼠标返回 `ScreenRegion`；按 `Esc` 或选区过小（< 16×16 pt）则取消。
+- **自动验收**：编写 `CoordinateConversionTests.swift` 覆盖主屏、左侧/右侧/上方外接屏、Retina 2x、边界裁剪场景，`swift test` 全部通过。
+- **人工验收**：在主屏与外接屏上框选，选框视觉对齐准确，按 Esc 可取消。
+
+### 阶段 4：ScreenCaptureKit 截屏 + Vision OCR + 段落合并
+- 实现 `ScreenCapturer.swift`：
+  - 用 `SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)` 找到 `region.displayID` 对应的 `SCDisplay`。
+  - 过滤掉 `excludingWindowIDs`（排除本应用浮层窗口）构造 `SCContentFilter(display:excludingWindows:)`。
+  - 配置 `SCStreamConfiguration`：`sourceRect = region.displayLocalCGRect`，`width = Int(region.displayLocalCGRect.width * region.scaleFactor)`，`height = Int(region.displayLocalCGRect.height * region.scaleFactor)`，`showsCursor = false`。
+  - 调用 `SCScreenshotManager.captureImage(contentFilter:configuration:)` 返回 `SendableCGImage`。
+- 实现 `TextRecognizer.swift`：
+  - 使用 `VNRecognizeTextRequest`：`recognitionLevel = .accurate`，`usesLanguageCorrection = true`，`automaticallyDetectsLanguage = true`。
+  - 过滤低置信度噪声（`< 0.25`）和纯空白文本，将 Vision 归一化坐标转换为 `rectInRegion`。
+- 实现 `LineMerger.swift`：
+  - 将视觉上属于同一段落的 `RecognizedLine` 按从上到下排序并合并：纵向间距 `< 1.5 * min(lineA.height, lineB.height)` 且水平有重叠或左对齐接近时合并为一个 `TextParagraph`，求联合外接矩形，英文单词间自动补空格，中日韩字符间不插多余空格。
+- **自动验收**：
+  - `LineMergerTests.swift`：覆盖多行英文合并、中日韩合并、分栏/远距不误合并。
+  - `TextRecognizerTests.swift`：用 CoreGraphics 在内存里绘制一张包含 `"Hello World\nScreen Translation"` 的白底黑字 `CGImage`，调用 `TextRecognizer.recognize(...)`，断言识别出期望文字且坐标在合理范围内。
+  - `swift test` 全部通过。
+
+### 阶段 5：语言检测 + Apple Translation + LRU 缓存
+- 实现 `LanguageDetector.swift`（`NLLanguageRecognizer`），并实现语言匹配判断（例如源语言和目标语言主语言码相同时跳过翻译，注意 `zh-Hans` / `zh-Hant` 区分）。
+- 实现 `TranslationCache.swift`（actor 或并发安全结构）：
+  - Key：`(sourceText归一化结果, targetLanguageIdentifier)`
+  - 容量上限 500，LRU 淘汰策略，支持 `get` / `set` / `clear` / `count`。
+- 实现 `AppleTranslator.swift`：
+  - 先用 `LanguageDetector` 确定 `source`（如果调用方没传）。
+  - 用 `LanguageAvailability().status(from: source, to: target)` 检查状态：
+    - `.installed`：在 `#available(macOS 26.0, *)` 下直接创建 `TranslationSession(installedSource: source, target: target)`，调用 `translations(from:)` 批量翻译（保留顺序，映射回 `[String]`）。
+    - `.supported`：抛出自定义错误 `TranslationFailure.languagePackNotInstalled(source:target:)`，由 `AppCoordinator` 唤起 `LanguagePackDownloadWindow`（SwiftUI `.translationTask` 调用 `prepareTranslation()` 触发系统语言包下载）。
+    - `.unsupported`：抛出 `TranslationFailure.unsupportedLanguagePair`。
+- **自动验收**：
+  - `TranslationCacheTests.swift`：验证命中、更新访问顺序、超过容量 500 时淘汰最久未使用项。
+  - `swift test` 覆盖 `LanguageDetector` 对中/英/日文的判断。
+
+### 阶段 6：无干扰浮层渲染（OverlayPanel + OverlayView）
+- 实现 `OverlayPanel.swift`（`@MainActor`）：
+  - 子类或配置 `NSPanel`，`styleMask: [.borderless, .nonactivatingPanel]`
+  - `level = .statusBar`（或 `.floating` 之上确保可见）
+  - `ignoresMouseEvents = true`
+  - `isOpaque = false`，`backgroundColor = .clear`，`hasShadow = false`
+  - `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]`
+  - `sharingType = .none`（系统级防录屏自捕获）
+  - 提供 `windowID: CGWindowID` 供 `ScreenCapturer` 再次显式排除。
+- 实现 `OverlayView.swift`（SwiftUI）：
+  - **覆盖模式（`.overlay`）**：在 `region.appKitRect` 位置展示透明容器，每个 `TranslatedBlock` 按 `rectInRegion` 精确定位，深色半透明圆角背景 + 清晰白字，字号按设置与框高自适应。
+  - **侧栏/底部卡片模式（`.panel`）**：紧贴选区下方（若超出屏幕底部则放选区上方）展示半透明深色卡片，逐段列出译文，自动调整高度。
+  - 两种模式都加淡淡的 1pt 细虚线框（仅覆盖模式可选显示），方便用户知道当前监控范围；停止翻译时立刻隐藏并销毁/清空内容。
+- **自动验收**：`swift build` & `swift test` 通过。
+- **人工验收**：浮层不抢焦点、鼠标可穿透点击下方内容、切 Space 仍可见、不会自我翻译循环。
+
+### 阶段 7：实时管线 + 变化检测 + 全局快捷键
+- 实现 `ChangeDetector.swift`：
+  - 图像去重：将 `CGImage` 缩放到 9×8 灰度图计算 64-bit 差异哈希（dHash），计算汉明距离；距离 `<= threshold`（默认 `4`）视为画面未变。
+  - 文本去重：将 `[TextParagraph]` 归一化（折叠多余空白、trim）拼接比较，完全相同则跳过翻译。
+  - 提供 `reset()` 在重新框选区域时清空状态。
+- 实现 `LiveRegionPipeline.swift`（actor）：
+  - 按 `refreshInterval`（0.3s–2.0s，默认 0.5s）循环执行。
+  - **严格防重入**：上一帧未完成时跳过本次触发，避免请求堆积。
+  - 串联 `ScreenCapturer → ChangeDetector(image) → TextRecognizer → LineMerger → ChangeDetector(text) → TranslationCache / Translator → onUpdate(@MainActor)`。
+  - 捕获并上报可恢复错误（如语言包未安装、权限丢失），不会导致崩溃或死循环刷屏（对同类错误做退避）。
+- 实现 `GlobalHotkeyManager.swift`：
+  - 用 Carbon `RegisterEventHotKey` 注册全局快捷键 `⌘⇧T`：空闲时触发选区，正在翻译时停止翻译（或重新选区，菜单同步更新）。
+- **自动验收**：
+  - `ChangeDetectorTests.swift`：相同图片距离为 0、轻微像素变化判断、大幅变化触发、文本归一化去重。
+  - `LiveRegionPipelineTests.swift`：使用 Mock `ScreenCapturing`、`TextRecognizing`、`Translator` 验证：
+    1. 相同画面连续 3 帧只触发 1 次 OCR 与 1 次翻译；
+    2. 画面变但文本相同不重复调用 Translator；
+    3. 缓存命中时不调用 Translator；
+    4. `stop()` 后立即停止后续任务。
+  - `swift test` 全部通过。
+
+### 阶段 8：设置界面 + README + 完整交付验收
+- 实现 `AppSettings.swift`（UserDefaults 持久化）与 `SettingsView.swift`（独立 `NSWindow` 承载）：
+  - 目标语言（简体中文 / 繁体中文 / English / 日本語 / 한국어）
+  - 刷新间隔滑块（0.3s – 2.0s，步长 0.1s）
+  - 显示模式（覆盖原文 / 选区旁卡片）
+  - 字体大小（11 – 28 pt）
+  - 背景透明度（0.3 – 0.95）
+  - 设置变更实时生效到运行中的管线与浮层。
+- 编写完整的 `README.md`：
+  - 功能简介
+  - 环境要求与构建运行命令（`./scripts/run.sh`）
+  - 创建固定本地签名证书 `Transter Dev` 的图文/命令步骤（解决重编后屏幕录制权限失效问题）
+  - 权限配置说明（屏幕录制、Apple 离线翻译语言包下载）
+  - 已知限制与后续 V2 规划
+- **最终自动验收（Codex 必须全部通过才算完成）**：
+  1. `swift build` 零警告/零错误（或仅记录无法消除的系统 SDK 警告）
+  2. `swift build -c release` 成功
+  3. `swift test` 全部通过
+  4. `./scripts/build_app.sh` 成功且 `codesign --verify --deep --strict build/Transter.app` 通过
+  5. `docs/PROGRESS.md` 阶段 1–8 全部勾选并附验证结果摘要
+
+---
+
+## 4. 后续 V2 扩展预留（本轮不实现）
+- **V2-A 鼠标悬停翻译**：按住 `⌥` 键监听 `mouseMoved` → 优先 Accessibility 读取文字，回退局部 OCR → 光标旁气泡。
+- **V2-B 系统音频实时字幕**：`SCStream` 采集系统音频 → macOS 26+ `SpeechAnalyzer`/`SpeechTranscriber` 流式转写 → 底部双语字幕栏。
+- **V2-C LLM 翻译引擎**：实现 `Translator` 协议的 `OpenAICompatibleTranslator`（支持本地 Ollama 及云端 API，Key 存钥匙串）。
