@@ -4,12 +4,16 @@ import TransterCore
 @MainActor
 final class RegionSelector {
     private var windows: [NSWindow] = []
+    private var previousApp: NSRunningApplication?
     func cancel() {
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
+        previousApp?.activate(options: [])
+        previousApp = nil
     }
     func begin(completion: @escaping (ScreenRegion?) -> Void) {
         cancel()
+        previousApp = NSWorkspace.shared.frontmostApplication
         NSApp.activate(ignoringOtherApps: true)
         for screen in NSScreen.screens {
             let panel = SelectionWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)

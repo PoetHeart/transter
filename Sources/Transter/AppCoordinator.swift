@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import TransterCore
 
 @MainActor
@@ -13,9 +13,8 @@ final class AppCoordinator: NSObject {
     private var blocks: [TranslatedBlock] = []
     private var worker: Task<Void, Never>?
     private var session = UUID()
-    private var style = OverlayStyle()
-    private var target = Defaults.targetLanguage
-    private var interval = 0.5
+    private var preferences = AppSettings.load()
+    private var settingsWindow: NSWindow?
 
     init(overlay: any OverlayPresenting = OverlayPanel()) {
         self.overlay = overlay
@@ -41,7 +40,7 @@ final class AppCoordinator: NSObject {
         stop()
         self.region = region
         status.stopItem.isEnabled = true
-        overlay.show([], region: region, style: style)
+        overlay.show([], region: region, style: preferences.style)
         let token = session
         let translator = AppleTranslator { [languages] texts, source, target in
             try await languages.perform(source: source, target: target, texts: texts)
@@ -49,11 +48,11 @@ final class AppCoordinator: NSObject {
         let pipeline = LiveRegionPipeline(capture: ScreenCapturer(), ocr: TextRecognizer(), translator: translator,
                                           language: LanguageDetector(), cache: cache)
         worker = Task {
-            await pipeline.run(region: region, excluding: [overlay.windowID], target: target, interval: interval) { [weak self] result in
+            await pipeline.run(region: region, excluding: [overlay.windowID], target: preferences.target, interval: preferences.interval) { [weak self] result in
                 guard let self, token == session else { return }
                 blocks = result
                 status.message(nil)
-                overlay.show(result, region: region, style: style)
+                overlay.show(result, region: region, style: preferences.style)
             } failure: { [weak self] error in
                 guard let self, token == session else { return }
                 status.message(error.localizedDescription)
@@ -76,5 +75,25 @@ final class AppCoordinator: NSObject {
         status.stopItem.isEnabled = false
         status.message(nil)
     }
-    @objc func settings() {}
+    @objc func settings() {
+        if settingsWindow == nil {
+            let view = SettingsView(values: preferences) { [weak self] new in self?.apply(new) }
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Transter 设置"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+    private func apply(_ new: AppSettings) {
+        let restart = preferences.target != new.target || preferences.interval != new.interval
+        preferences = new
+        new.save()
+        guard let region else { return }
+        if restart { start(region) }
+        else { overlay.show(blocks, region: region, style: new.style) }
+    }
 }

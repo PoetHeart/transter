@@ -79,3 +79,43 @@ private actor StubTranslator: Translator {
     await #expect(throws: CancellationError.self) { try await next.frame(region: region, excluding: [], target: "zh-Hans") }
     #expect(await capture.count == 5)
 }
+
+private actor SuspendedCapture: ScreenCapturing {
+    private var resumeCapture: CheckedContinuation<SendableCGImage, Never>?
+    private var entered: CheckedContinuation<Void, Never>?
+    private(set) var count = 0
+
+    func waitUntilCapturing() async {
+        if resumeCapture == nil { await withCheckedContinuation { entered = $0 } }
+    }
+    func capture(region: ScreenRegion, excludingWindowIDs: Set<CGWindowID>) async -> SendableCGImage {
+        count += 1
+        return await withCheckedContinuation {
+            resumeCapture = $0
+            entered?.resume()
+            entered = nil
+        }
+    }
+    func release(_ image: SendableCGImage) {
+        resumeCapture?.resume(returning: image)
+        resumeCapture = nil
+    }
+}
+
+@Test func overlappingFrameAndStopDuringCapture() async throws {
+    let capture = SuspendedCapture(), ocr = OCR()
+    let pipeline = LiveRegionPipeline(capture: capture, ocr: ocr, translator: StubTranslator(),
+                                      language: LanguageDetector(), cache: TranslationCache())
+    let rect = CGRect(x: 0, y: 0, width: 80, height: 80)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
+    let image = try pattern(reverse: false)
+    let first = Task { try await pipeline.frame(region: region, excluding: [], target: "ja") }
+    await capture.waitUntilCapturing()
+    let second = try await pipeline.frame(region: region, excluding: [], target: "ja")
+    #expect(second == nil)
+    #expect(await capture.count == 1)
+    await pipeline.stop()
+    await capture.release(image)
+    await #expect(throws: CancellationError.self) { try await first.value }
+    #expect(await ocr.count == 0)
+}
