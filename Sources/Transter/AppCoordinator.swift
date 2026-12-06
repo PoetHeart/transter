@@ -26,7 +26,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     private lazy var hoverEngine = HoverWordEngine(capture: capturer, ocr: TextRecognizer(),
         translator: AppleTranslator { [hoverLanguages] texts, source, target in
             try await hoverLanguages.perform(source: source, target: target, texts: texts)
-        }, cache: cache)
+        }, cache: cache, dictionary: SystemDictionaryLookup())
     private var excludedWindows: Set<CGWindowID> { [overlay.windowID, hover.tooltip.windowID] }
     @Published private(set) var preferences = AppSettings.load()
     private var settingsWindow: NSWindow?
@@ -38,6 +38,9 @@ final class AppCoordinator: NSObject, ObservableObject {
         if !hotkey.register(action: { [weak self] in self?.toggle() }) {
             status.message("快捷键已被占用，请使用菜单选区。")
         }
+    }
+    func flushCache() async {
+        do { try await cache.flush() } catch { NSLog("Transter 缓存保存失败：%@", error.localizedDescription) }
     }
     private func toggle() {
         if selecting || region != nil { stop() } else { selectRegion() }
@@ -140,7 +143,7 @@ final class AppCoordinator: NSObject, ObservableObject {
         }) { [weak self] region, point in
             guard let self else { return nil }
             return try await hoverEngine.lookup(region: region, cursorInRegion: point, excluding: excludedWindows,
-                                                target: preferences.target)
+                                                target: preferences.target, useDictionary: preferences.hoverUseDictionary)
         } failure: { [weak self] error in self?.hoverFailed(error) }
     }
 

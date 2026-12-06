@@ -63,7 +63,7 @@ private struct Lookup {
     init(words: [String] = ["Hello", "World"], fastMiss: Bool = false, text: Bool = true) throws {
         capture = Capture(try image(text: text))
         ocr = OCR(words, fastMiss: fastMiss)
-        engine = HoverWordEngine(capture: capture, ocr: ocr, translator: translator, cache: TranslationCache())
+        engine = HoverWordEngine(capture: capture, ocr: ocr, translator: translator, cache: TranslationCache(storageURL: nil))
     }
 
     func at(offset: CGFloat = 0, shift: CGFloat = 0) async throws -> String? {

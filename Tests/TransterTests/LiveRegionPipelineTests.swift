@@ -60,7 +60,7 @@ private actor StubTranslator: Translator {
 @Test func pipelineDeduplicatesAndStops() async throws {
     let a = try pattern(reverse: false)
     let capture = Capture([a, a, a, try pattern(reverse: true)])
-    let ocr = OCR(), translator = StubTranslator(), cache = TranslationCache()
+    let ocr = OCR(), translator = StubTranslator(), cache = TranslationCache(storageURL: nil)
     let pipeline = LiveRegionPipeline(capture: capture, ocr: ocr, translator: translator, language: LanguageDetector(), cache: cache)
     let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
     let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
@@ -105,7 +105,7 @@ private actor SuspendedCapture: ScreenCapturing {
 @Test func overlappingFrameAndStopDuringCapture() async throws {
     let capture = SuspendedCapture(), ocr = OCR()
     let pipeline = LiveRegionPipeline(capture: capture, ocr: ocr, translator: StubTranslator(),
-                                      language: LanguageDetector(), cache: TranslationCache())
+                                      language: LanguageDetector(), cache: TranslationCache(storageURL: nil))
     let rect = CGRect(x: 0, y: 0, width: 80, height: 80)
     let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
     let image = try pattern(reverse: false)

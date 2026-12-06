@@ -7,6 +7,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Toggle("悬停翻译英文单词", isOn: values.hoverEnabled)
+            Toggle("优先使用系统英汉词典", isOn: values.hoverUseDictionary)
             Toggle("仅按住 ⌥ 时悬停翻译", isOn: values.hoverRequireOptionKey)
             Slider(value: values.hoverDelay, in: 0.1...0.6, step: 0.01) {
                 Text("悬停延迟 \(coordinator.preferences.hoverDelay, specifier: "%.2f") 秒")

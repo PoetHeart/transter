@@ -87,7 +87,7 @@ private actor WordTranslator: Translator {
     context.fill(CGRect(x: 110, y: 100, width: 20, height: 16))
     let capture = HoverCapture(image: SendableCGImage(try #require(context.makeImage())))
     let translator = WordTranslator()
-    let engine = HoverWordEngine(capture: capture, ocr: WordOCR(), translator: translator, cache: TranslationCache())
+    let engine = HoverWordEngine(capture: capture, ocr: WordOCR(), translator: translator, cache: TranslationCache(storageURL: nil))
     let rect = CGRect(x: -250, y: 150, width: 100, height: 60)
     let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 2, scale: 2))
     let cursor = CGPoint(x: 20, y: 20)

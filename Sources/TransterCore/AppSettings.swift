@@ -1,6 +1,7 @@
 import Foundation
 
 public struct AppSettings: Equatable, Codable, Sendable {
+    public var hoverUseDictionary: Bool = true
     public var target = Defaults.targetLanguage
     public var interval = 0.5
     public var mode = DisplayMode.overlay
@@ -13,6 +14,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        hoverUseDictionary = try values.decodeIfPresent(Bool.self, forKey: .hoverUseDictionary) ?? hoverUseDictionary
         target = try values.decode(String.self, forKey: .target)
         interval = try values.decode(Double.self, forKey: .interval)
         mode = try values.decode(DisplayMode.self, forKey: .mode)

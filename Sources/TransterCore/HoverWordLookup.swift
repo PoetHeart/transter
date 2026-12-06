@@ -12,7 +12,7 @@ public protocol WordRecognizing: Sendable {
 }
 
 public enum EnglishWordExtractor {
-    private static let pattern = try! NSRegularExpression(pattern: "[A-Za-z]+(?:['’-][A-Za-z]+)*")
+    private static let pattern = try! NSRegularExpression(pattern: "[A-Za-z]+(?:[_'’-][A-Za-z]+)*")
 
     public static func ranges(in text: String) -> [Range<String.Index>] {
         pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
@@ -63,6 +63,7 @@ public enum HoverWordCacheKey {
 }
 
 public actor HoverWordEngine {
+    private let dictionary: (any DictionaryLookingUp)?
     private let capture: any ScreenCapturing
     private let ocr: any WordRecognizing
     private let translator: any Translator
@@ -80,14 +81,15 @@ public actor HoverWordEngine {
         spatial = nil
     }
 
-    public init(capture: any ScreenCapturing, ocr: any WordRecognizing, translator: any Translator, cache: TranslationCache) {
+    public init(capture: any ScreenCapturing, ocr: any WordRecognizing, translator: any Translator, cache: TranslationCache, dictionary: (any DictionaryLookingUp)? = nil) {
+        self.dictionary = dictionary
         self.capture = capture
         self.ocr = ocr
         self.translator = translator
         self.cache = cache
     }
 
-    public func lookup(region: ScreenRegion, cursorInRegion: CGPoint, excluding: Set<CGWindowID>, target: String) async throws -> HoverWordResult? {
+    public func lookup(region: ScreenRegion, cursorInRegion: CGPoint, excluding: Set<CGWindowID>, target: String, useDictionary: Bool = true) async throws -> HoverWordResult? {
         let language = Locale.Language(identifier: target)
         let english = Locale.Language(identifier: "en")
         guard !LanguageDetector.matches(english, language) else { return nil }
@@ -122,12 +124,17 @@ public actor HoverWordEngine {
             guard let hit = HoverWordHitTester.hit(cursor, in: globalWords, rect: \.bounds) else { return nil }
             word = hit
         }
-        let key = HoverWordCacheKey.normalize(word.text)
+        let phrase = IdentifierWordSplitter.phrase(word.text)
+        if useDictionary, target == "zh-Hans", phrase.range(of: #"^[A-Za-z]+$"#, options: .regularExpression) != nil,
+           let gloss = dictionary?.lookup(phrase) {
+            return HoverWordResult(word: word.text, translation: gloss, wordScreenRect: word.bounds)
+        }
+        let key = HoverWordCacheKey.normalize(phrase)
         let translation: String
         if let cached = await cache.get(key, target: target) {
             translation = cached
         } else {
-            let values = try await translator.translate([word.text], from: english, to: language)
+            let values = try await translator.translate([phrase], from: english, to: language)
             try Task.checkCancellation()
             guard let value = values.first else { throw TranslationFailure.invalidResponse }
             translation = TranslationCache.normalize(value)

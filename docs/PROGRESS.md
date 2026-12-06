@@ -10,7 +10,7 @@
 - [x] **Phase 8**: `SettingsView` + `AppSettings`, `README.md`, full release build & test verification
 - [x] **Phase 9**: Global hover English word single-line translation (`HoverWordLookup`, `HoverTooltipPanel`, `HoverMonitor`, settings & unit tests)
 - [x] **Phase 10**: Performance & responsiveness optimizations (session/filter/stream caching, blank precheck, fast-then-accurate OCR, spatial word cache, reusable overlay/AppKit tooltip, event-driven hover monitor, case-normalized word cache)
-- [ ] **Phase 11**: Identifier camelCase/snake_case splitting, macOS offline `DictionaryServices` phonetics & multi-sense glosses, and 5000-entry persistent disk `TranslationCache`
+- [x] **Phase 11**: Identifier camelCase/snake_case splitting, macOS offline `DictionaryServices` phonetics & multi-sense glosses, and 5000-entry persistent disk `TranslationCache`
 - [ ] **Phase 12**: Global hover toggle hotkey (`⌘⇧H`), frontmost-app exclusion blacklist, and `SMAppService` Launch at Login
 - [ ] **Phase 13**: Accessibility (`AXUIElement`) zero-screen-recording hover word lookup + Hybrid / AX-only / OCR-only mode switching
 - [ ] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
@@ -50,6 +50,10 @@
 ### 菜单栏图标 · 2026-12-07
 
 方案 A「双语叠卡」已接入为 18 × 18 pt 的矢量模板图标。完整 Xcode 工具链下 23 项测试通过，Release 打包成功，ad-hoc 签名通过严格验证。
+
+### 阶段 11
+
+完整 Xcode 下 swift build、swift test 零警告零错误，25 项通过。实机确认 run 返回「瞤 rún」，解析器拒绝该词头。测试覆盖拆词、三义释义、LRU 5000 条淘汰和缓存重载。
 
 ## Manual Verification
 

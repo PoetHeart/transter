@@ -3,11 +3,11 @@ import Testing
 import TransterCore
 
 @Test func cacheEviction() async {
-    let cache = TranslationCache()
-    for i in 0..<500 { await cache.set(String(i), for: "row \(i)", target: "zh") }
+    let cache = TranslationCache(storageURL: nil)
+    for i in 0..<5000 { await cache.set(String(i), for: "row \(i)", target: "zh") }
     #expect(await cache.get(" row   0", target: "zh") == "0")
     await cache.set("extra", for: "extra", target: "zh")
-    #expect(await cache.count == 500)
+    #expect(await cache.count == 5000)
     #expect(await cache.get("row 1", target: "zh") == nil)
     #expect(await cache.get("row 0", target: "zh") == "0")
     #expect(await cache.get("row 0", target: "ja") == nil)
@@ -20,4 +20,24 @@ import TransterCore
         #expect(LanguageDetector.matches(detector.dominantLanguage(for: text), Locale.Language(identifier: code)))
     }
     #expect(!LanguageDetector.matches(Locale.Language(identifier: "zh-Hant"), Locale.Language(identifier: "zh-Hans")))
+}
+
+@Test func dictionaryAndIdentifiers() {
+    for (input, expected) in [("fetchUserProfile","fetch user profile"),("HTTPRequestURL","HTTP request URL"),("userID","user ID"),("max_retry_count","max retry count"),("read-only","read only")] {
+        #expect(IdentifierWordSplitter.phrase(input) == expected)
+    }
+    #expect(DictionaryEntryParser.parse("瞤 rún （瞤）〈文〉①动 眼皮跳动。", word: "run") == nil)
+    #expect(DictionaryEntryParser.parse("runner noun 跑者", word: "run") == nil)
+    #expect(SystemDictionaryLookup().lookup("run")?.contains("眼皮") != true)
+    let entry = "Architecture | BrE UK, AmE US | noun ① (design) 建筑学 jiànzhùxué ‹building›▸ this building 这座建筑 ② 建筑风格 ③ 结构 ④ 体系结构"
+    #expect(DictionaryEntryParser.parse(entry, word: "architecture") == "/US/ 建筑学；建筑风格；结构")
+}
+
+@Test func cacheRestoresFromDisk() async throws {
+    let url = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let cache = TranslationCache(storageURL: url)
+    await cache.set("词", for: "word", target: "zh-Hans")
+    try await cache.flush()
+    #expect(await TranslationCache(storageURL: url).get("word", target: "zh-Hans") == "词")
 }

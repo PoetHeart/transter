@@ -15,6 +15,10 @@ enum TransterApp {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: AppCoordinator?
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Task { await coordinator?.flushCache(); sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         coordinator = AppCoordinator()
     }
