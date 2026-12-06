@@ -8,6 +8,7 @@
 - [x] **Phase 6**: Non-activating click-through overlay (`OverlayPanel`, `OverlayView` in overlay & panel modes)
 - [x] **Phase 7**: `ChangeDetector`, `LiveRegionPipeline` actor, global hotkey (`⌘⇧T`) + pipeline & detector unit tests
 - [x] **Phase 8**: `SettingsView` + `AppSettings`, `README.md`, full release build & test verification
+- [ ] **Phase 9**: Global hover English word single-line translation (`HoverWordLookup`, `HoverTooltipPanel`, `HoverMonitor`, settings & unit tests)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*

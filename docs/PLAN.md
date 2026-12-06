@@ -308,9 +308,36 @@ public protocol Translator: Sendable {
   4. `./scripts/build_app.sh` 成功且 `codesign --verify --deep --strict build/Transter.app` 通过
   5. `docs/PROGRESS.md` 阶段 1–8 全部勾选并附验证结果摘要
 
+### 阶段 9：全局鼠标悬停英文单词一行自动翻译（高优先级核心功能）
+- **目标**：鼠标在**任何界面**（浏览器、PDF、图片、终端、视频、游戏、原生 App）移到英文单词上并短暂静止（默认 `0.22s`，无需按键），自动在单词上方（顶部空间不足时放下方）跳出**一行简洁译文浮层**（例如 `example  示例`）；光标移开、点击或滚动时立刻隐藏。
+- **核心模块（`TransterCore`）**：
+  - `RecognizedWord`（`text: String`, `rectInRegion: CGRect`, `confidence: Float`）与 `protocol WordRecognizing: Sendable`。
+  - `EnglishWordExtractor`：从 OCR 行文本中提取英文单词范围（`[A-Za-z]+(?:['’-][A-Za-z]+)*`，长度 `>= 2`，过滤标点、纯数字与非英文）。
+  - 扩展 `TextRecognizer: WordRecognizing`：对光标附近小区域执行 `VNRecognizeTextRequest`（`recognitionLanguages = ["en-US"]`，`.accurate`，`usesLanguageCorrection = true`），通过 `VNRecognizedText.boundingBox(for: range)` 获取**每个英文单词的精确边界框**并转换为 `rectInRegion`。
+  - `CoordinateConverter.hoverRegion(cursor:screen:displayID:scale:boxSize:)`：以光标为中心截取约 `320 × 84 pt` 的区域并裁剪到屏幕内，同时返回精确的 `cursorInRegion`（支持屏幕四边裁剪后的精确偏移）。
+  - `HoverWordHitTester`：判断 `cursorInRegion` 命中的英文单词（约 `4 pt` 容差；多命中时选中心最近者；空白处返回 `nil`，绝不误弹）。
+  - `HoverWordEngine`（actor）：串联 `ScreenCapturer → WordRecognizing → HoverWordHitTester → TranslationCache → Translator`，**显式传入 `from: Locale.Language(identifier: "en")`**（避免 `NLLanguageRecognizer` 对单个英文单词识别失败），将译文归一化为单行，缓存命中直接返回，并将命中的 `rectInRegion` 转回全局 AppKit `wordScreenRect`。目标语言为英文时直接返回 `nil`。
+- **界面与监听（`Transter`）**：
+  - `HoverTooltipPanel`（`@MainActor`）：无边框、不抢焦点、鼠标穿透（`ignoresMouseEvents = true`）、`level = .statusBar`、`sharingType = .none`、`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]`；展示紧凑单行深色半透明胶囊（英文原词 + 单行译文，`lineLimit(1)`），紧贴 `wordScreenRect` 上方 `6 pt`（顶边不够时放下方），水平裁剪在 `screen.visibleFrame` 内；对外暴露 `windowID`。
+  - `HoverMonitor`（`@MainActor`）：用 `NSEvent.addGlobalMonitorForEvents` 和 `addLocalMonitorForEvents` 监听 `.mouseMoved`、`.leftMouseDown`、`.rightMouseDown`、`.scrollWheel`（无需辅助功能权限）；光标静止达到 `hoverDelay` 后触发查词；若当前已显示浮层且光标仍在 `wordScreenRect.insetBy(dx: -8, dy: -8)` 内则保持稳定不重扫；移出或点击/滚轮时立刻隐藏。区域框选拖动期间暂停悬停触发。
+  - `AppSettings`（向后兼容旧 `UserDefaults` JSON，用 `decodeIfPresent`）：新增 `hoverEnabled`（默认 `true`）、`hoverRequireOptionKey`（默认 `false`，默认直接悬停，设置中可切换为按住 `⌥` 触发）、`hoverDelay`（默认 `0.22`，范围 `0.1...0.6`）。
+  - `StatusBarController` / `AppCoordinator` / `SettingsView`：
+    - 菜单栏顶部新增「悬停翻译英文单词」开关项（勾选状态与 `hoverEnabled` 同步）；应用启动时若已开启且已有屏幕录制权限则自动启动监听，若未授权则在菜单显示提示并在用户点击开关或首次需要时引导授权。
+    - 悬停翻译遇到语言包未安装时调用 `LanguagePackDownloadWindow`（加冷却避免取消后反复弹窗）。
+    - 截屏时同时排除 `overlay.windowID` 与 `hoverTooltip.windowID`。
+- **自动验收（Codex 执行，必须全部通过）**：
+  - `HoverWordLookupTests.swift` 覆盖：
+    1. `EnglishWordExtractor` 标点剥离、连字符/撇号、过滤中文与数字；
+    2. `CoordinateConverter.hoverRegion` 居中与屏幕边缘裁剪时的 `cursorInRegion` 精度；
+    3. `HoverWordHitTester` 精确命中与空白返回 `nil`；
+    4. 真实 Vision 词级 OCR 测试：内存中渲染 `"Hello Architecture World"`，验证在 `"Architecture"` 位置命中返回 `"Architecture"`；
+    5. Mock `HoverWordEngine` 测试：验证显式传 `en` 源语言、单行化、二次悬停命中缓存不重调引擎、以及 `wordScreenRect` 反算准确；
+    6. 旧版 `AppSettings` JSON 反序列化向后兼容测试。
+  - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过，`./scripts/build_app.sh` 与 `codesign --verify --deep --strict build/Transter.app` 通过。
+  - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 git commit（`feat(phase-9): global hover English word single-line translation`）。
+
 ---
 
 ## 4. 后续 V2 扩展预留（本轮不实现）
-- **V2-A 鼠标悬停翻译**：按住 `⌥` 键监听 `mouseMoved` → 优先 Accessibility 读取文字，回退局部 OCR → 光标旁气泡。
 - **V2-B 系统音频实时字幕**：`SCStream` 采集系统音频 → macOS 26+ `SpeechAnalyzer`/`SpeechTranscriber` 流式转写 → 底部双语字幕栏。
 - **V2-C LLM 翻译引擎**：实现 `Translator` 协议的 `OpenAICompatibleTranslator`（支持本地 Ollama 及云端 API，Key 存钥匙串）。
