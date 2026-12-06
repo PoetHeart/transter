@@ -5,10 +5,10 @@ import TransterCore
 final class OverlayPanel: OverlayPresenting {
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     var windowID: CGWindowID { CGWindowID(panel.windowNumber) }
-    private let state = OverlayState()
-    private lazy var view = NSHostingView(rootView: OverlayContent(state: state))
+    private let host = NSHostingController(rootView: OverlayView(blocks: [], style: OverlayStyle(), width: 1, minimumHeight: 0))
     init() {
-        panel.contentView = view
+        host.sizingOptions = []
+        panel.contentViewController = host
         panel.level = .statusBar
         panel.ignoresMouseEvents = true
         panel.isOpaque = false
@@ -21,58 +21,72 @@ final class OverlayPanel: OverlayPresenting {
     func show(_ blocks: [TranslatedBlock], region: ScreenRegion, style: OverlayStyle) {
         let rect = region.appKitRect
         let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }?.visibleFrame ?? rect
-        let width = style.mode == .panel ? min(screen.width, max(220, rect.width)) : rect.width
-        state.content = OverlayView(blocks: blocks, style: style, width: width)
-        var frame = rect
-        if style.mode == .panel {
-            let height = min(screen.height, view.fittingSize.height)
-            let y = rect.minY - height >= screen.minY ? rect.minY - height : min(rect.maxY, screen.maxY - height)
-            frame = CGRect(x: min(max(rect.minX, screen.minX), screen.maxX - width), y: y, width: width, height: height)
-        }
+        let isCard = style.mode == .panel
+        let width = isCard ? OverlayLayout.cardWidth(region: rect, screen: screen) : min(rect.width, screen.width)
+        host.rootView = OverlayView(blocks: blocks, style: style, width: width, minimumHeight: isCard ? 0 : min(rect.height, screen.height))
+        let measured = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        let frame = isCard ? OverlayLayout.cardFrame(region: rect, screen: screen, measuredHeight: measured.height)
+                           : OverlayLayout.overlayFrame(region: rect, screen: screen, measuredHeight: measured.height)
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
     }
-    func hide() {
-        panel.orderOut(nil)
-        state.content = nil
+    func hide() { panel.orderOut(nil) }
+}
+
+private struct BlockLayout: Layout {
+    let rects: [CGRect]
+    let width: CGFloat
+
+    func makeCache(subviews: Subviews) -> [CGRect] {
+        OverlayLayout.blockFrames(rects: rects, width: width) { index in
+            subviews[index].sizeThatFits(.unspecified).width
+        } heightAtWidth: { index, width in
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGRect]) -> CGSize {
+        CGSize(width: width, height: cache.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGRect]) {
+        for (view, rect) in zip(subviews, cache) {
+            view.place(at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(rect.size))
+        }
     }
 }
-@MainActor
-private final class OverlayState: ObservableObject {
-    @Published var content: OverlayView?
-}
-private struct OverlayContent: View {
-    @ObservedObject var state: OverlayState
-    var body: some View { state.content }
-}
-private struct OverlayView: View {
+
+struct OverlayView: View {
     let blocks: [TranslatedBlock]
     let style: OverlayStyle
     let width: CGFloat
+    let minimumHeight: CGFloat
     var body: some View {
         Group {
             if style.mode == .overlay {
-                ZStack(alignment: .topLeading) {
-                    Color.clear
+                BlockLayout(rects: blocks.map(\.rectInRegion), width: width) {
                     ForEach(blocks) { block in
-                        let rect = block.rectInRegion
                         Text(verbatim: block.translatedText)
-                            .font(.system(size: min(style.fontSize, max(8, rect.height))))
-                            .minimumScaleFactor(0.55)
-                            .frame(width: rect.width, height: rect.height, alignment: .leading)
+                            .font(.system(size: min(style.fontSize, max(8, block.rectInRegion.height))))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 5).padding(.vertical, 3)
+                            .frame(maxWidth: .infinity, minHeight: block.rectInRegion.height, alignment: .leading)
                             .background(.black.opacity(style.opacity), in: RoundedRectangle(cornerRadius: 3))
-                            .offset(x: rect.minX, y: rect.minY)
                     }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(blocks) { Text(verbatim: $0.translatedText) }
+                    ForEach(blocks) { block in
+                        Text(verbatim: block.translatedText).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .font(.system(size: style.fontSize)).padding(8)
+                .font(.system(size: style.fontSize)).padding(12)
                 .frame(width: width, alignment: .leading)
                 .background(.black.opacity(style.opacity), in: RoundedRectangle(cornerRadius: 6))
             }
         }
+        .frame(minHeight: minimumHeight, alignment: .top)
         .foregroundStyle(.white)
         .overlay { Rectangle().strokeBorder(.white.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [3, 4])) }
     }

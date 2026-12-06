@@ -25,7 +25,7 @@ public enum EnglishWordExtractor {
 extension CoordinateConverter {
     /// Clip in global bottom-left points first, then measure from the clipped top-left.
     public static func hoverRegion(cursor: CGPoint, screen: CGRect, displayID: CGDirectDisplayID, scale: CGFloat,
-                                   boxSize: CGSize = CGSize(width: 280, height: 68)) -> (region: ScreenRegion, cursorInRegion: CGPoint)? {
+                                   boxSize: CGSize = CGSize(width: 420, height: 104)) -> (region: ScreenRegion, cursorInRegion: CGPoint)? {
         guard screen.contains(cursor) else { return nil }
         let box = CGRect(x: cursor.x - boxSize.width / 2, y: cursor.y - boxSize.height / 2,
                          width: boxSize.width, height: boxSize.height)

@@ -3,16 +3,16 @@ import CoreText
 import Testing
 @testable import TransterCore
 
-private let size = CGSize(width: 280, height: 68)
+private let size = CGSize(width: 420, height: 104)
 private let cursor = CGPoint(x: 40, y: 24)
 
 private func image(text: Bool) throws -> SendableCGImage {
-    let context = try #require(CGContext(data: nil, width: 560, height: 136, bitsPerComponent: 8, bytesPerRow: 560,
+    let context = try #require(CGContext(data: nil, width: 840, height: 208, bitsPerComponent: 8, bytesPerRow: 840,
                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
     context.setFillColor(gray: 1, alpha: 1)
-    context.fill(CGRect(x: 0, y: 0, width: 560, height: 136))
+    context.fill(CGRect(x: 0, y: 0, width: 840, height: 208))
     if text {
-        context.textPosition = CGPoint(x: 52, y: 78)
+        context.textPosition = CGPoint(x: 52, y: 150)
         let line = NSAttributedString(string: "Hello World", attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 28, nil)])
         CTLineDraw(CTLineCreateWithAttributedString(line), context)

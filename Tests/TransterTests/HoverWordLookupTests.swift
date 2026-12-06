@@ -11,12 +11,15 @@ import Testing
 @Test func clippedHoverCoordinates() throws {
     let screen = CGRect(x: -800, y: 100, width: 800, height: 600)
     for (cursor, expected) in [
-        (CGPoint(x: -400, y: 400), CGPoint(x: 140, y: 34)),
+        (CGPoint(x: -400, y: 400), CGPoint(x: 210, y: 52)),
         (CGPoint(x: -797, y: 697), CGPoint(x: 3, y: 3)),
-        (CGPoint(x: -2, y: 102), CGPoint(x: 140, y: 34))
+        (CGPoint(x: -2, y: 102), CGPoint(x: 210, y: 52))
     ] {
         let area = try #require(CoordinateConverter.hoverRegion(cursor: cursor, screen: screen, displayID: 2, scale: 2))
         #expect(area.cursorInRegion == expected)
+        if cursor == CGPoint(x: screen.midX, y: screen.midY) {
+            #expect(area.region.appKitRect.size == CGSize(width: 420, height: 104))
+        }
         #expect(screen.contains(area.region.appKitRect))
         #expect(area.region.pixelSize.width == area.region.appKitRect.width * 2)
         #expect(area.region.appKitRect.minX + expected.x == cursor.x)

@@ -8,7 +8,10 @@ final class SubtitlePanel {
     var windowID: CGWindowID { CGWindowID(panel.windowNumber) }
     init() {
         panel.isOpaque = false
-        panel.backgroundColor = .black.withAlphaComponent(0.82)
+        panel.backgroundColor = .clear
+        panel.contentView?.wantsLayer = true
+        panel.contentView?.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.82).cgColor
+        panel.contentView?.layer?.cornerRadius = 10
         panel.ignoresMouseEvents = true
         panel.level = .statusBar
         panel.hidesOnDeactivate = false
@@ -28,10 +31,14 @@ final class SubtitlePanel {
             if let translation = row.translation { append(translation, color: .systemYellow) }
         }
         label.attributedStringValue = text
-        let width = min(740, screen.width - 32)
-        let height = min(screen.height / 2, ceil(label.cell?.cellSize(forBounds: CGRect(x: 0,y: 0,width: width-32,height: 10000)).height ?? 24) + 20)
-        panel.setFrame(CGRect(x: screen.midX-width/2, y: screen.minY+28, width: width, height: height), display: true)
-        label.frame = CGRect(x: 16,y: 10,width: width-32,height: height-20)
+        let width = min(920, screen.width - 48)
+        let labelWidth = width - 36
+        label.preferredMaxLayoutWidth = labelWidth
+        let bounds = CGRect(x: 0, y: 0, width: labelWidth, height: CGFloat.greatestFiniteMagnitude)
+        let labelHeight = ceil(label.cell?.cellSize(forBounds: bounds).height ?? 24) + 8
+        let height = min(screen.height - 28, labelHeight + 20)
+        panel.setFrame(CGRect(x: screen.midX - width / 2, y: screen.minY + 28, width: width, height: height), display: true)
+        label.frame = CGRect(x: 18, y: 10, width: labelWidth, height: height - 20)
         panel.orderFrontRegardless()
     }
     func hide() { panel.orderOut(nil) }
