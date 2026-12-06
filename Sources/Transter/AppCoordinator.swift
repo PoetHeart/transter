@@ -7,7 +7,9 @@ final class AppCoordinator: NSObject {
         super.init()
         _ = status
     }
-    @objc func selectRegion() {}
+    @objc func selectRegion() {
+        guard PermissionManager.ensurePermission() else { return }
+    }
     @objc func stop() {}
     @objc func settings() {}
 }
