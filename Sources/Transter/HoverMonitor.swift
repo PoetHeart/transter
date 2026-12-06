@@ -6,8 +6,11 @@ final class HoverMonitor {
     let tooltip = HoverTooltipPanel()
     private var globalMonitor: Any?
     private var localMonitor: Any?
-    private var pending: Task<Void, Never>?
-    private var optionWatcher: Task<Void, Never>?
+    private var pending: DispatchWorkItem?
+    private var scheduledAt: CGPoint?
+    private var lookupTask: Task<Void, Never>?
+    private var activation: NSObjectProtocol?
+    private var invalidate: (() -> Void)?
     private var displayedWord: CGRect?
 
     func stop() {
@@ -15,14 +18,19 @@ final class HoverMonitor {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         globalMonitor = nil
         localMonitor = nil
-        optionWatcher?.cancel()
-        optionWatcher = nil
+        if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
+        activation = nil
+        invalidate?()
+        invalidate = nil
         dismiss()
     }
 
     private func dismiss() {
         pending?.cancel()
         pending = nil
+        scheduledAt = nil
+        lookupTask?.cancel()
+        lookupTask = nil
         if displayedWord != nil {
             displayedWord = nil
             tooltip.hide()
@@ -31,33 +39,34 @@ final class HoverMonitor {
 
     typealias Lookup = @MainActor (ScreenRegion, CGPoint) async throws -> HoverWordResult?
 
-    func start(settings: AppSettings, lookup: @escaping Lookup, failure: @escaping @MainActor (Error) -> Void) {
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+    func start(settings: AppSettings, invalidate: @escaping @MainActor () -> Void, lookup: @escaping Lookup, failure: @escaping @MainActor (Error) -> Void) {
+        self.invalidate = invalidate
+        activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                                       object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dismiss()
+                self?.invalidate?()
+            }
+        }
+        var optionPressed = NSEvent.modifierFlags.contains(.option)
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .flagsChanged]
         let handle: @MainActor (NSEvent) -> Void = { [weak self] event in
-            if event.type == .mouseMoved {
+            if event.type == .flagsChanged {
+                let pressed = event.modifierFlags.contains(.option)
+                guard settings.hoverRequireOptionKey, pressed != optionPressed else { return }
+                optionPressed = pressed
+                self?.schedule(settings: settings, lookup: lookup, failure: failure)
+            } else if event.type == .mouseMoved {
                 self?.schedule(settings: settings, lookup: lookup, failure: failure)
             } else {
                 self?.dismiss()
+                invalidate()
             }
         }
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handle)
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
             handle(event)
             return event
-        }
-        if settings.hoverRequireOptionKey {
-            // Observe modifier transitions even with a stationary pointer, without monitoring keyboard events.
-            optionWatcher = Task { [weak self] in
-                var previous = NSEvent.modifierFlags.contains(.option)
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
-                    let pressed = NSEvent.modifierFlags.contains(.option)
-                    if pressed != previous {
-                        previous = pressed
-                        self?.schedule(settings: settings, lookup: lookup, failure: failure)
-                    }
-                }
-            }
         }
     }
 
@@ -68,24 +77,33 @@ final class HoverMonitor {
             return
         }
         if displayedWord?.insetBy(dx: -8, dy: -8).contains(cursor) == true { return }
+        if let scheduledAt, hypot(cursor.x - scheduledAt.x, cursor.y - scheduledAt.y) < 3 { return }
         dismiss()
-        pending = Task {
-            do {
-                try await Task.sleep(for: .seconds(settings.hoverDelay))
-                guard NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
-                      let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }),
-                      let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
-                      let area = CoordinateConverter.hoverRegion(cursor: cursor, screen: screen.frame,
-                                                                displayID: id, scale: screen.backingScaleFactor),
-                      let hit = try await lookup(area.region, area.cursorInRegion) else { return }
-                try Task.checkCancellation()
-                guard NSEvent.mouseLocation == cursor,
-                      !settings.hoverRequireOptionKey || NSEvent.modifierFlags.contains(.option) else { return }
-                displayedWord = hit.wordScreenRect
-                tooltip.show(hit, in: screen.visibleFrame)
-            } catch {
-                if !Task.isCancelled { failure(error) }
+        scheduledAt = cursor
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.scheduledAt = nil
+            self.pending = nil
+            let cursor = NSEvent.mouseLocation
+            self.lookupTask = Task { @MainActor in
+                do {
+                    guard NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
+                          let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }),
+                          let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+                          let area = CoordinateConverter.hoverRegion(cursor: cursor, screen: screen.frame,
+                                                                    displayID: id, scale: screen.backingScaleFactor),
+                          let hit = try await lookup(area.region, area.cursorInRegion) else { return }
+                    try Task.checkCancellation()
+                    guard NSEvent.mouseLocation == cursor,
+                          !settings.hoverRequireOptionKey || NSEvent.modifierFlags.contains(.option) else { return }
+                    self.displayedWord = hit.wordScreenRect
+                    self.tooltip.show(hit, in: screen.visibleFrame)
+                } catch {
+                    if !Task.isCancelled { failure(error) }
+                }
             }
         }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + settings.hoverDelay, execute: item)
     }
 }

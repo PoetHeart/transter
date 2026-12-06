@@ -5,7 +5,10 @@ import TransterCore
 final class OverlayPanel: OverlayPresenting {
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     var windowID: CGWindowID { CGWindowID(panel.windowNumber) }
+    private let state = OverlayState()
+    private lazy var view = NSHostingView(rootView: OverlayContent(state: state))
     init() {
+        panel.contentView = view
         panel.level = .statusBar
         panel.ignoresMouseEvents = true
         panel.isOpaque = false
@@ -19,21 +22,28 @@ final class OverlayPanel: OverlayPresenting {
         let rect = region.appKitRect
         let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }?.visibleFrame ?? rect
         let width = style.mode == .panel ? min(screen.width, max(220, rect.width)) : rect.width
-        let view = NSHostingView(rootView: OverlayView(blocks: blocks, style: style, width: width))
+        state.content = OverlayView(blocks: blocks, style: style, width: width)
         var frame = rect
         if style.mode == .panel {
             let height = min(screen.height, view.fittingSize.height)
             let y = rect.minY - height >= screen.minY ? rect.minY - height : min(rect.maxY, screen.maxY - height)
             frame = CGRect(x: min(max(rect.minX, screen.minX), screen.maxX - width), y: y, width: width, height: height)
         }
-        panel.contentView = view
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
     }
     func hide() {
         panel.orderOut(nil)
-        panel.contentView = nil
+        state.content = nil
     }
+}
+@MainActor
+private final class OverlayState: ObservableObject {
+    @Published var content: OverlayView?
+}
+private struct OverlayContent: View {
+    @ObservedObject var state: OverlayState
+    var body: some View { state.content }
 }
 private struct OverlayView: View {
     let blocks: [TranslatedBlock]

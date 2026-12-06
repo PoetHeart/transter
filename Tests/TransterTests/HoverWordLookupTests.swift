@@ -11,9 +11,9 @@ import Testing
 @Test func clippedHoverCoordinates() throws {
     let screen = CGRect(x: -800, y: 100, width: 800, height: 600)
     for (cursor, expected) in [
-        (CGPoint(x: -400, y: 400), CGPoint(x: 160, y: 42)),
+        (CGPoint(x: -400, y: 400), CGPoint(x: 140, y: 34)),
         (CGPoint(x: -797, y: 697), CGPoint(x: 3, y: 3)),
-        (CGPoint(x: -2, y: 102), CGPoint(x: 160, y: 42))
+        (CGPoint(x: -2, y: 102), CGPoint(x: 140, y: 34))
     ] {
         let area = try #require(CoordinateConverter.hoverRegion(cursor: cursor, screen: screen, displayID: 2, scale: 2))
         #expect(area.cursorInRegion == expected)
@@ -66,7 +66,7 @@ private struct HoverCapture: ScreenCapturing {
 }
 
 private struct WordOCR: WordRecognizing {
-    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) -> [RecognizedWord] { [example] }
+    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, fast: Bool) -> [RecognizedWord] { [example] }
 }
 
 private actor WordTranslator: Translator {
@@ -83,6 +83,8 @@ private actor WordTranslator: Translator {
 
 @Test func hoverEngineCachesAndPositionsWord() async throws {
     let context = try bitmap()
+    context.setFillColor(gray: 1, alpha: 1)
+    context.fill(CGRect(x: 110, y: 100, width: 20, height: 16))
     let capture = HoverCapture(image: SendableCGImage(try #require(context.makeImage())))
     let translator = WordTranslator()
     let engine = HoverWordEngine(capture: capture, ocr: WordOCR(), translator: translator, cache: TranslationCache())

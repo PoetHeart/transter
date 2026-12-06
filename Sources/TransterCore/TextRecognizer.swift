@@ -27,11 +27,11 @@ public actor TextRecognizer: TextRecognizing {
 }
 
 extension TextRecognizer: WordRecognizing {
-    public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) throws -> [RecognizedWord] {
+    public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, fast: Bool = false) throws -> [RecognizedWord] {
         let request = VNRecognizeTextRequest()
         request.recognitionLanguages = ["en-US"]
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
+        request.recognitionLevel = fast ? .fast : .accurate
+        request.usesLanguageCorrection = !fast
         try VNImageRequestHandler(cgImage: image.cgImage).perform([request])
         var words: [RecognizedWord] = []
         for observation in request.results ?? [] {

@@ -9,6 +9,10 @@ final class AppCoordinator: NSObject, ObservableObject {
     private let hotkey = GlobalHotkeyManager()
     private let languages = LanguagePackDownloadWindow()
     private let cache = TranslationCache()
+    private lazy var translator = AppleTranslator { [languages] texts, source, target in
+        try await languages.perform(source: source, target: target, texts: texts)
+    }
+    private let capturer = ScreenCapturer()
     private var region: ScreenRegion?
     private var blocks: [TranslatedBlock] = []
     private var worker: Task<Void, Never>?
@@ -19,7 +23,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     private var downloadTask: Task<Void, Never>?
     private var nextDownload = ContinuousClock.now
     private var selecting = false
-    private lazy var hoverEngine = HoverWordEngine(capture: ScreenCapturer(), ocr: TextRecognizer(),
+    private lazy var hoverEngine = HoverWordEngine(capture: capturer, ocr: TextRecognizer(),
         translator: AppleTranslator { [hoverLanguages] texts, source, target in
             try await hoverLanguages.perform(source: source, target: target, texts: texts)
         }, cache: cache)
@@ -55,25 +59,30 @@ final class AppCoordinator: NSObject, ObservableObject {
         status.stopItem.isEnabled = true
         overlay.show([], region: region, style: preferences.style)
         let token = session
-        let translator = AppleTranslator { [languages] texts, source, target in
-            try await languages.perform(source: source, target: target, texts: texts)
-        }
-        let pipeline = LiveRegionPipeline(capture: ScreenCapturer(), ocr: TextRecognizer(), translator: translator,
+        let capture = RegionStreamCapture(screenshots: capturer)
+        let pipeline = LiveRegionPipeline(capture: capture, ocr: TextRecognizer(), translator: translator,
                                           language: LanguageDetector(), cache: cache)
         worker = Task {
-            await pipeline.run(region: region, excluding: excludedWindows, target: preferences.target, interval: preferences.interval) { [weak self] result in
-                guard let self, token == session else { return }
-                blocks = result
-                status.message(nil)
-                overlay.show(result, region: region, style: preferences.style)
-            } failure: { [weak self] error in
-                guard let self, token == session else { return }
-                status.message(error.localizedDescription)
-                if case TranslationFailure.languagePackNotInstalled(let source, let target) = error {
-                    do { _ = try await languages.perform(source: source, target: target) }
-                    catch { if token == session { status.message("语言包未就绪，请重新选区后重试。") } }
+            let excluded = excludedWindows
+            await withTaskCancellationHandler {
+                await capture.start(region: region, excluding: excluded, interval: preferences.interval)
+                await pipeline.run(region: region, excluding: excluded, target: preferences.target, interval: preferences.interval) { [weak self] result in
+                    guard let self, token == session else { return }
+                    blocks = result
+                    status.message(nil)
+                    overlay.show(result, region: region, style: preferences.style)
+                } failure: { [weak self] error in
+                    guard let self, token == session else { return }
+                    status.message(error.localizedDescription)
+                    if case TranslationFailure.languagePackNotInstalled(let source, let target) = error {
+                        do { _ = try await languages.perform(source: source, target: target) }
+                        catch { if token == session { status.message("语言包未就绪，请重新选区后重试。") } }
+                    }
                 }
+            } onCancel: {
+                Task { await capture.stop() }
             }
+            await capture.stop()
         }
     }
     @objc func stop() {
@@ -125,7 +134,9 @@ final class AppCoordinator: NSObject, ObservableObject {
         let permitted = PermissionManager.hasScreenRecordingPermission()
         status.setHover(enabled: preferences.hoverEnabled, needsPermission: preferences.hoverEnabled && !permitted)
         guard preferences.hoverEnabled, permitted, !selecting, preferences.target != "en" else { return }
-        hover.start(settings: preferences) { [weak self] region, point in
+        hover.start(settings: preferences, invalidate: { [hoverEngine] in
+            Task { await hoverEngine.invalidateSpatialCache() }
+        }) { [weak self] region, point in
             guard let self else { return nil }
             return try await hoverEngine.lookup(region: region, cursorInRegion: point, excluding: excludedWindows,
                                                 target: preferences.target)

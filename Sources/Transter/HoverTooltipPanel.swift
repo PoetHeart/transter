@@ -1,4 +1,4 @@
-import SwiftUI
+import AppKit
 import TransterCore
 
 @MainActor
@@ -6,7 +6,17 @@ final class HoverTooltipPanel {
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     var windowID: CGWindowID { CGWindowID(panel.windowNumber) }
 
+    private let label = NSTextField(labelWithString: "")
     init() {
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.84).cgColor
+        label.font = .systemFont(ofSize: 13)
+        label.textColor = .white
+        label.usesSingleLineMode = true
+        label.lineBreakMode = .byTruncatingTail
+        view.addSubview(label)
+        panel.contentView = view
         panel.level = .statusBar
         panel.ignoresMouseEvents = true
         panel.isOpaque = false
@@ -18,19 +28,17 @@ final class HoverTooltipPanel {
     }
 
     func show(_ result: HoverWordResult, in screen: CGRect) {
-        let label = Text(verbatim: result.word + "  " + result.translation)
-            .font(.system(size: 13)).lineLimit(1).foregroundStyle(.white)
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(.black.opacity(0.84), in: Capsule())
-        let view = NSHostingView(rootView: label)
-        let size = view.fittingSize
-        let width = min(screen.width, size.width)
+        label.stringValue = result.word + "  " + result.translation
+        let size = label.intrinsicContentSize
+        let width = min(screen.width, ceil(size.width) + 20)
+        let height = ceil(size.height) + 8
         let word = result.wordScreenRect
         let x = min(max(screen.minX, word.midX - width / 2), screen.maxX - width)
         let above = word.maxY + 6
-        let y = above + size.height <= screen.maxY ? above : max(screen.minY, word.minY - 6 - size.height)
-        panel.contentView = view
-        panel.setFrame(CGRect(x: x, y: y, width: width, height: size.height), display: true)
+        let y = above + height <= screen.maxY ? above : max(screen.minY, word.minY - 6 - height)
+        panel.contentView?.layer?.cornerRadius = height / 2
+        label.frame = CGRect(x: 10, y: 4, width: max(0, width - 20), height: height - 8)
+        panel.setFrame(CGRect(x: x, y: y, width: width, height: height), display: true)
         panel.orderFrontRegardless()
     }
 

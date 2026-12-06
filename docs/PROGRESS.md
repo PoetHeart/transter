@@ -9,7 +9,7 @@
 - [x] **Phase 7**: `ChangeDetector`, `LiveRegionPipeline` actor, global hotkey (`⌘⇧T`) + pipeline & detector unit tests
 - [x] **Phase 8**: `SettingsView` + `AppSettings`, `README.md`, full release build & test verification
 - [x] **Phase 9**: Global hover English word single-line translation (`HoverWordLookup`, `HoverTooltipPanel`, `HoverMonitor`, settings & unit tests)
-- [ ] **Phase 10**: Performance & responsiveness optimizations (session/filter/stream caching, blank precheck, fast-then-accurate OCR, spatial word cache, reusable overlay/AppKit tooltip, event-driven hover monitor, case-normalized word cache)
+- [x] **Phase 10**: Performance & responsiveness optimizations (session/filter/stream caching, blank precheck, fast-then-accurate OCR, spatial word cache, reusable overlay/AppKit tooltip, event-driven hover monitor, case-normalized word cache)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
@@ -34,6 +34,15 @@
 
 阶段 9 · 使用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 运行 `swift build` 和 `swift test` 成功，16 项测试全部通过。新增 6 项覆盖英文词提取、屏幕边缘裁剪、命中容差与空白、真实 Vision 对 “Hello Architecture World” 三个词的分别定位、显式英文源语言与缓存复用、旧设置迁移。引擎测试同时核对单行译文、全局坐标反算、排除窗口 ID 和英文目标跳过。`./scripts/build_app.sh` 完成 Release 打包；未找到 Transter Dev，使用 ad-hoc 签名。`codesign --verify --deep --strict build/Transter.app` 成功。
 
+### 阶段 10 · 2026-12-07
+
+- 区域选择之间保留翻译器。已安装语言对复用状态和 macOS 26+ 会话，翻译失败时仅清除受影响的语言对。截屏过滤器按显示器与排除窗口集合缓存 8 秒，单帧截屏出错后刷新重试一次。持续选区按设置的间隔使用深度为 1 的流，支持单帧回退和停止释放。
+- 悬停截屏缩至 280 × 68 pt，先检查光标周围 48 × 28 pt 的亮度跨度，再按需执行快速及精确 OCR。空间缓存保留全局词框 1.5 秒。普通词大小写共享译文，全大写缩写独立。
+- 悬停提示复用 AppKit 标签，区域浮层复用托管视图。鼠标微移使用 3 pt 防抖，⌥ 由事件监听。点击、滚动和前台应用切换会隐藏提示并使空间缓存失效。
+- 使用完整 Xcode 工具链运行 `swift build`、`swift test` 和 `./scripts/build_app.sh`。Debug、Release 零编译警告、零错误，原有 16 项与新增 7 项测试全部通过。测试覆盖语言包状态变化、按语言对恢复、捕获流回退与幂等停止、空白快筛、两阶段 OCR、邻词命中与缓存失效、大小写共享与缩写区分。模拟同行两词连续查找共调用 1 次截图、1 次快速 OCR，主动失效后两者计数均增至 2。
+- 本机微基准使用优化构建、560 × 136 px 纯色 RGB 图、居中光标。预热 10 次后计时 1,000 次，预检耗时中位数 0.049 ms，P95 为 0.089 ms。该测量仅覆盖预检函数。整机占用和端到端延迟待桌面实测。
+- 打包生成 `build/Transter.app`。已核验可执行文件、Resources 目录与 Info.plist，`codesign --verify --deep --strict build/Transter.app` 通过。因本机无 Transter Dev 身份，脚本使用 ad-hoc 签名。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -48,3 +57,5 @@
 - [ ] 验证首次启动时的悬停权限提示、授权并重启后自动启用，以及菜单与设置开关同步。切换 ⌥ 模式，检查静止时按下、松开和调整延迟的效果。
 - [ ] 在浏览器、PDF、图片和全屏应用中查词，在多屏边缘确认单行浮层位置、穿透和焦点。检查词内微移保持稳定，移出、点击、滚动立即隐藏，框选时暂停，区域翻译与悬停同时使用时不捕获浮层。
 - [ ] 对未安装的语言包取消下载，再次悬停，确认 60 秒冷却期内不会重复提示；下载后再次悬停验证系统译文。
+
+- [ ] 阶段 10：对同一静态选区和滚动页面分别测量 CPU、GPU、内存与查词延迟。切换应用、点击和滚动后在旧词位置重新查词，核验浮层内容。反复启停、切换选区和卡片模式，检查捕获流释放、卡片高度和浮层穿透。
