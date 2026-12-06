@@ -23,6 +23,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         item.button?.alphaValue = (permitted && hoverActive) || regionActive ? 1.0 : 0.45
     }
 
+    private let subtitleItem = NSMenuItem()
+    func setSubtitles(active: Bool) { subtitleItem.title = active ? "停止系统音频字幕" : "开启系统音频字幕" }
     private var stopItem = NSMenuItem()
 
     private let feedback = NSMenuItem()
@@ -56,6 +58,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         stopItem = menu.addItem(withTitle: "停止翻译", action: #selector(target.stop), keyEquivalent: "")
         stopItem.target = target
         stopItem.isEnabled = false
+        setSubtitles(active: false)
+        subtitleItem.target = target
+        subtitleItem.action = #selector(target.toggleSubtitles)
+        menu.addItem(subtitleItem)
         feedback.isEnabled = false
         feedback.isHidden = true
         menu.addItem(feedback)

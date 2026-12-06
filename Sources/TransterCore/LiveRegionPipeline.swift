@@ -80,11 +80,12 @@ public actor LiveRegionPipeline {
         return blocks == previous ? nil : blocks
     }
     private func translations(_ paragraphs: [TextParagraph], target: String) async throws -> [String] {
+        let namespace = translator.id == "apple" ? target : translator.id + "/" + target
         var values = paragraphs.map(\.text)
         var missing: [Locale.Language?: [Int]] = [:]
         let destination = Locale.Language(identifier: target)
         for (i, paragraph) in paragraphs.enumerated() {
-            if let hit = await cache.get(paragraph.text, target: target) { values[i] = hit; continue }
+            if let hit = await cache.get(paragraph.text, target: namespace) { values[i] = hit; continue }
             let source = language.dominantLanguage(for: paragraph.text)
             if !LanguageDetector.matches(source, destination) { missing[source, default: []].append(i) }
         }
@@ -95,7 +96,7 @@ public actor LiveRegionPipeline {
             guard translated.count == indices.count else { throw TranslationFailure.invalidResponse }
             for (i, text) in zip(indices, translated) {
                 values[i] = text
-                await cache.set(text, for: paragraphs[i].text, target: target)
+                await cache.set(text, for: paragraphs[i].text, target: namespace)
             }
         }
         return values

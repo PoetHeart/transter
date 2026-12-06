@@ -4,6 +4,10 @@ public struct AppSettings: Equatable, Codable, Sendable {
     public var hoverUseDictionary: Bool = true
     public var hoverExcludedBundleIDs: [String] = []
     public var hoverCaptureMode: HoverCaptureMode = .hybrid
+    public var useLLM: Bool = false
+    public var llmBaseURL: String = "http://localhost:11434/v1"
+    public var llmModel: String = "qwen2.5:7b"
+    public var audioLanguage: String = "en-US"
     public var target = Defaults.targetLanguage
     public var interval = 0.5
     public var mode = DisplayMode.overlay
@@ -19,6 +23,10 @@ public struct AppSettings: Equatable, Codable, Sendable {
         hoverUseDictionary = try values.decodeIfPresent(Bool.self, forKey: .hoverUseDictionary) ?? hoverUseDictionary
         hoverExcludedBundleIDs = try values.decodeIfPresent([String].self, forKey: .hoverExcludedBundleIDs) ?? hoverExcludedBundleIDs
         hoverCaptureMode = try values.decodeIfPresent(HoverCaptureMode.self, forKey: .hoverCaptureMode) ?? hoverCaptureMode
+        useLLM = try values.decodeIfPresent(Bool.self, forKey: .useLLM) ?? useLLM
+        llmBaseURL = try values.decodeIfPresent(String.self, forKey: .llmBaseURL) ?? llmBaseURL
+        llmModel = try values.decodeIfPresent(String.self, forKey: .llmModel) ?? llmModel
+        audioLanguage = try values.decodeIfPresent(String.self, forKey: .audioLanguage) ?? audioLanguage
         target = try values.decode(String.self, forKey: .target)
         interval = try values.decode(Double.self, forKey: .interval)
         mode = try values.decode(DisplayMode.self, forKey: .mode)

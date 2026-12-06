@@ -135,9 +135,10 @@ public actor HoverWordEngine {
            let gloss = dictionary?.lookup(phrase) {
             return HoverWordResult(word: word.text, translation: gloss, wordScreenRect: word.bounds)
         }
+        let namespace = translator.id == "apple" ? target : translator.id + "/" + target
         let key = HoverWordCacheKey.normalize(phrase)
         let translation: String
-        if let cached = await cache.get(key, target: target) {
+        if let cached = await cache.get(key, target: namespace) {
             translation = cached
         } else {
             let values = try await translator.translate([phrase], from: english, to: language)
@@ -145,7 +146,7 @@ public actor HoverWordEngine {
             guard let value = values.first else { throw TranslationFailure.invalidResponse }
             translation = TranslationCache.normalize(value)
             guard !translation.isEmpty else { return nil }
-            await cache.set(translation, for: key, target: target)
+            await cache.set(translation, for: key, target: namespace)
         }
         return HoverWordResult(word: word.text, translation: TranslationCache.normalize(translation), wordScreenRect: word.bounds)
     }

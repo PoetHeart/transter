@@ -9,7 +9,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     private let hotkey = GlobalHotkeyManager()
     private let languages = LanguagePackDownloadWindow()
     private let cache = TranslationCache()
-    private lazy var translator = AppleTranslator { [languages] texts, source, target in
+    private lazy var apple = AppleTranslator { [languages] texts, source, target in
         try await languages.perform(source: source, target: target, texts: texts)
     }
     private let capturer = ScreenCapturer()
@@ -23,11 +23,34 @@ final class AppCoordinator: NSObject, ObservableObject {
     private var downloadTask: Task<Void, Never>?
     private var nextDownload = ContinuousClock.now
     private var selecting = false
-    private lazy var hoverEngine = HoverWordEngine(capture: capturer, ocr: TextRecognizer(),
-        translator: AppleTranslator { [hoverLanguages] texts, source, target in
+    private lazy var hoverApple = AppleTranslator { [hoverLanguages] texts, source, target in
             try await hoverLanguages.perform(source: source, target: target, texts: texts)
-        }, cache: cache, dictionary: SystemDictionaryLookup(), axReader: AccessibilityWordReader())
-    private var excludedWindows: Set<CGWindowID> { [overlay.windowID, hover.tooltip.windowID] }
+        }
+    private func selectedTranslator(_ local: AppleTranslator) -> any Translator {
+        guard preferences.useLLM else { return local }
+        let llm = LLMTranslator(baseURL: preferences.llmBaseURL, model: preferences.llmModel)
+        return FallbackTranslator(primary: llm, fallback: local)
+    }
+    private func makeHoverEngine() -> HoverWordEngine {
+        HoverWordEngine(capture: capturer, ocr: TextRecognizer(), translator: selectedTranslator(hoverApple),
+                        cache: cache, dictionary: SystemDictionaryLookup(), axReader: AccessibilityWordReader())
+    }
+    private lazy var hoverEngine = makeHoverEngine()
+    private let subtitles = AudioSubtitleSession()
+    @objc func toggleSubtitles() {
+        if subtitles.active { subtitles.stop() }
+        else if PermissionManager.ensurePermission() { startSubtitles() }
+        status.setSubtitles(active: subtitles.active)
+    }
+    private func startSubtitles() {
+        subtitles.start(settings: preferences, translator: selectedTranslator(apple), cache: cache, translationError: { [weak self] error in
+            self?.status.message(error.localizedDescription)
+        }) { [weak self] error in
+            self?.status.setSubtitles(active: false)
+            self?.status.message(error?.localizedDescription)
+        }
+    }
+    private var excludedWindows: Set<CGWindowID> { [overlay.windowID, hover.tooltip.windowID, subtitles.panel.windowID] }
     @Published private(set) var preferences = AppSettings.load()
     private var settingsWindow: NSWindow?
 
@@ -63,7 +86,7 @@ final class AppCoordinator: NSObject, ObservableObject {
         overlay.show([], region: region, style: preferences.style)
         let token = session
         let capture = RegionStreamCapture(screenshots: capturer)
-        let pipeline = LiveRegionPipeline(capture: capture, ocr: TextRecognizer(), translator: translator,
+        let pipeline = LiveRegionPipeline(capture: capture, ocr: TextRecognizer(), translator: selectedTranslator(apple),
                                           language: LanguageDetector(), cache: cache)
         worker = Task {
             let excluded = excludedWindows
@@ -189,11 +212,15 @@ final class AppCoordinator: NSObject, ObservableObject {
     }
 
     func apply(_ new: AppSettings) {
-        let restart = preferences.target != new.target || preferences.interval != new.interval
-        let hoverChanged = preferences.hoverEnabled != new.hoverEnabled || preferences.hoverDelay != new.hoverDelay ||
+        let engineChanged = preferences.useLLM != new.useLLM || preferences.llmBaseURL != new.llmBaseURL || preferences.llmModel != new.llmModel
+        let restartAudio = engineChanged || preferences.target != new.target || preferences.audioLanguage != new.audioLanguage
+        let restart = engineChanged || preferences.target != new.target || preferences.interval != new.interval
+        let hoverChanged = engineChanged || preferences.hoverEnabled != new.hoverEnabled || preferences.hoverDelay != new.hoverDelay ||
             preferences.hoverCaptureMode != new.hoverCaptureMode || preferences.hoverExcludedBundleIDs != new.hoverExcludedBundleIDs || preferences.hoverRequireOptionKey != new.hoverRequireOptionKey || preferences.target != new.target
         preferences = new
         new.save()
+        if engineChanged { hoverEngine = makeHoverEngine() }
+        if subtitles.active && restartAudio { startSubtitles() }
         if hoverChanged || status.needsHoverPermission { configureHover() }
         guard let region else { return }
         if restart { start(region) }

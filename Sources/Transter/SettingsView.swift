@@ -7,6 +7,12 @@ struct SettingsView: View {
     @State private var bundleID = ""
     @StateObject private var login = LaunchAtLoginManager()
     var body: some View {
+        TabView {
+            ScrollView { general.padding() }.tabItem { Text("翻译与悬停") }
+            EngineSettings(coordinator: coordinator).padding().tabItem { Text("引擎与字幕") }
+        }.frame(width: 480, height: 500)
+    }
+    private var general: some View {
         Form {
             Toggle("悬停翻译英文单词", isOn: values.hoverEnabled)
             Picker("悬停取词方式", selection: values.hoverCaptureMode) {
@@ -54,5 +60,54 @@ struct SettingsView: View {
             Slider(value: values.opacity, in: 0.3...0.95, step: 0.01) { Text("背景不透明度 \(Int((coordinator.preferences.opacity * 100).rounded()))%") }
         }
         .padding(20).frame(width: 380)
+    }
+}
+
+private struct EngineSettings: View {
+    @ObservedObject var coordinator: AppCoordinator
+    @State private var endpoint = ""
+    @State private var model = ""
+    @State private var key = ""
+    @State private var message = ""
+    private var values: Binding<AppSettings> { Binding(get: { coordinator.preferences }, set: coordinator.apply) }
+    var body: some View {
+        Form {
+            Picker("翻译引擎", selection: values.useLLM) {
+                Text("Apple 本地翻译").tag(false)
+                Text("OpenAI 兼容 / Ollama").tag(true)
+            }
+            TextField("Base URL", text: $endpoint)
+            TextField("模型", text: $model)
+            SecureField("API Key（留空保留已存密钥）", text: $key)
+            HStack {
+                Button("保存服务配置") {
+                    guard let url = URL(string: endpoint), ["https","http"].contains(url.scheme),
+                          url.host != nil, !model.isEmpty else { message = "请输入有效的服务地址与模型名称。"; return }
+                    do {
+                        if !key.isEmpty { try KeychainStore().save(key, account: endpoint) }
+                        var settings = coordinator.preferences
+                        settings.llmBaseURL = endpoint
+                        settings.llmModel = model
+                        coordinator.apply(settings)
+                        key = ""
+                        message = "服务配置已保存。"
+                    } catch { message = error.localizedDescription }
+                }
+                Button("移除此地址的密钥") {
+                    do { try KeychainStore().save("", account: endpoint); key = ""; message = "密钥已移除。" }
+                    catch { message = error.localizedDescription }
+                }
+            }
+            Text(message)
+            Picker("字幕音频源语言", selection: values.audioLanguage) {
+                Text("英语").tag("en-US")
+                Text("日语").tag("ja-JP")
+                Text("韩语").tag("ko-KR")
+                Text("简体中文").tag("zh-Hans")
+            }
+        }.onAppear {
+            endpoint = coordinator.preferences.llmBaseURL
+            model = coordinator.preferences.llmModel
+        }
     }
 }

@@ -13,7 +13,7 @@
 - [x] **Phase 11**: Identifier camelCase/snake_case splitting, macOS offline `DictionaryServices` phonetics & multi-sense glosses, and 5000-entry persistent disk `TranslationCache`
 - [x] **Phase 12**: Global hover toggle hotkey (`⌘⇧H`), frontmost-app exclusion blacklist, and `SMAppService` Launch at Login
 - [x] **Phase 13**: Accessibility (`AXUIElement`) zero-screen-recording hover word lookup + Hybrid / AX-only / OCR-only mode switching
-- [ ] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
+- [x] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
@@ -63,6 +63,10 @@
 
 完整 Xcode 下 swift build、swift test 零警告零错误，28 项通过。测试验证 AX 命中或仅 AX 模式不截图、混合模式未命中回退截图，以及 UTF-16 词框和跨屏坐标转换。
 
+### 阶段 14
+
+完整 Xcode 下 swift build、swift test 零警告零错误，31 项通过。模拟 HTTP 测试验证请求地址、Bearer、12 秒超时配置、超时回退、数组解析与条数校验。字幕测试覆盖临时原文、定稿翻译、最近三条与缓存命中。Release 打包成功；plutil -lint、codesign --verify --deep --strict、可执行文件和 Resources 目录核验通过。本机未找到 Transter Dev，使用 ad-hoc 签名。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -81,3 +85,4 @@
 - [ ] 阶段 10：对同一静态选区和滚动页面分别测量 CPU、GPU、内存与查词延迟。切换应用、点击和滚动后在旧词位置重新查词，核验浮层内容。反复启停、切换选区和卡片模式，检查捕获流释放、卡片高度和浮层穿透。
 - [ ] 阶段 12：验证 ⌘⇧H、菜单忽略前台应用和登录项审批、注销后启动。
 - [ ] 阶段 13：仅授权辅助功能，在编辑器与按钮上悬停；再授权录屏，在图片与外接屏验证 OCR 回退。
+- [ ] 阶段 14：使用实际 Ollama 或兼容端点验证钥匙串保存与翻译；在 macOS 26+ 与 macOS 15 分别授权、播放系统音频，验证语音模型下载、双语字幕、跨 Space、连续启停和其他应用焦点。

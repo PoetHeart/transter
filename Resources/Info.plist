@@ -10,4 +10,5 @@
 <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 <key>LSUIElement</key><true/>
 <key>NSScreenCaptureUsageDescription</key><string>Transter 需要读取所选屏幕区域以识别并翻译文字。</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Transter 使用本机语音识别将系统音频转换为双语字幕。</string>
 </dict></plist>
