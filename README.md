@@ -14,7 +14,7 @@ swift test
 ./scripts/run.sh
 ```
 
-仅打包可运行 `./scripts/build_app.sh`，产物为 `build/Transter.app`。已构建的应用可直接双击打开。
+仅打包可运行 `./scripts/build_app.sh`，产物为 `build/Transter.app`。也可以直接双击项目根目录的 `启动 Transter.command` 一键启动（首次运行或代码变更时会自动构建，否则直接打开已打包的应用）。
 
 ## 首次翻译
 
