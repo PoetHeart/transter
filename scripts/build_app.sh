@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+swift build -c release
+app=build/Transter.app
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp Resources/Info.plist "$app/Contents/"
+cp "$(swift build -c release --show-bin-path)/Transter" "$app/Contents/MacOS/"
+identity=-
+if security find-identity -v -p codesigning | grep -q '"Transter Dev"'; then
+  identity='Transter Dev'
+else
+  printf '\033[33m未找到 Transter Dev，将使用临时签名。可在钥匙串访问的证书助理中创建同名代码签名证书。\033[0m\n' >&2
+fi
+codesign --force --deep --sign "$identity" --entitlements Resources/Transter.entitlements "$app"
