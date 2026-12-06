@@ -10,8 +10,8 @@ final class LanguagePackDownloadWindow: NSObject, NSWindowDelegate {
     private var pending: CheckedContinuation<[String], Error>?
 
     func perform(source: Locale.Language, target: Locale.Language, texts: [String]? = nil) async throws -> [String] {
-        cancel()
         try Task.checkCancellation()
+        cancel()
         return try await withCheckedThrowingContinuation { continuation in
             let token = UUID()
             operation = token

@@ -3,6 +3,15 @@ import AppKit
 @MainActor
 final class StatusBarController {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let hoverItem: NSMenuItem
+    private let permissionHint = NSMenuItem()
+    var needsHoverPermission: Bool { !permissionHint.isHidden }
+
+    func setHover(enabled: Bool, needsPermission: Bool) {
+        hoverItem.state = enabled ? .on : .off
+        permissionHint.isHidden = !needsPermission
+    }
+
     let stopItem: NSMenuItem
 
     private let feedback = NSMenuItem()
@@ -16,6 +25,12 @@ final class StatusBarController {
         item.button?.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Transter")
         let menu = NSMenu()
         menu.autoenablesItems = false
+        hoverItem = menu.addItem(withTitle: "悬停翻译英文单词", action: #selector(target.toggleHover), keyEquivalent: "")
+        hoverItem.target = target
+        permissionHint.title = "点击悬停翻译开关以授权屏幕录制"
+        permissionHint.isEnabled = false
+        menu.addItem(permissionHint)
+        menu.addItem(.separator())
         let select = menu.addItem(withTitle: "选择区域翻译", action: #selector(target.selectRegion), keyEquivalent: "t")
         select.keyEquivalentModifierMask = [.command, .shift]
         select.target = target

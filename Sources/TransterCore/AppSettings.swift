@@ -6,7 +6,22 @@ public struct AppSettings: Equatable, Codable, Sendable {
     public var mode = DisplayMode.overlay
     public var fontSize = 16.0
     public var opacity = 0.78
+    public var hoverEnabled = true
+    public var hoverRequireOptionKey = false
+    public var hoverDelay = 0.22
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        target = try values.decode(String.self, forKey: .target)
+        interval = try values.decode(Double.self, forKey: .interval)
+        mode = try values.decode(DisplayMode.self, forKey: .mode)
+        fontSize = try values.decode(Double.self, forKey: .fontSize)
+        opacity = try values.decode(Double.self, forKey: .opacity)
+        hoverEnabled = try values.decodeIfPresent(Bool.self, forKey: .hoverEnabled) ?? hoverEnabled
+        hoverRequireOptionKey = try values.decodeIfPresent(Bool.self, forKey: .hoverRequireOptionKey) ?? hoverRequireOptionKey
+        hoverDelay = min(0.6, max(0.1, try values.decodeIfPresent(Double.self, forKey: .hoverDelay) ?? hoverDelay))
+    }
 
     public var style: OverlayStyle {
         var value = OverlayStyle()

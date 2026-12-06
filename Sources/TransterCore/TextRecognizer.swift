@@ -25,3 +25,25 @@ public actor TextRecognizer: TextRecognizing {
         }
     }
 }
+
+extension TextRecognizer: WordRecognizing {
+    public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) throws -> [RecognizedWord] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["en-US"]
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        try VNImageRequestHandler(cgImage: image.cgImage).perform([request])
+        var words: [RecognizedWord] = []
+        for observation in request.results ?? [] {
+            guard let best = observation.topCandidates(1).first, best.confidence >= 0.25 else { continue }
+            let text = best.string
+            for range in EnglishWordExtractor.ranges(in: text) {
+                guard let box = try best.boundingBox(for: range) else { continue }
+                words.append(RecognizedWord(text: String(text[range]),
+                                            rectInRegion: CoordinateConverter.visionRect(box.boundingBox, size: regionSize),
+                                            confidence: best.confidence))
+            }
+        }
+        return words
+    }
+}

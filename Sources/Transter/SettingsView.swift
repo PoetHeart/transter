@@ -2,28 +2,32 @@ import SwiftUI
 import TransterCore
 
 struct SettingsView: View {
-    @State var values: AppSettings
-    let apply: (AppSettings) -> Void
+    @ObservedObject var coordinator: AppCoordinator
+    private var values: Binding<AppSettings> { Binding(get: { coordinator.preferences }, set: coordinator.apply) }
     var body: some View {
         Form {
-            Picker("目标语言", selection: $values.target) {
+            Toggle("悬停翻译英文单词", isOn: values.hoverEnabled)
+            Toggle("仅按住 ⌥ 时悬停翻译", isOn: values.hoverRequireOptionKey)
+            Slider(value: values.hoverDelay, in: 0.1...0.6, step: 0.01) {
+                Text("悬停延迟 \(coordinator.preferences.hoverDelay, specifier: "%.2f") 秒")
+            }
+            Picker("目标语言", selection: values.target) {
                 Text("简体中文").tag("zh-Hans")
                 Text("繁體中文").tag("zh-Hant")
                 Text("English").tag("en")
                 Text("日本語").tag("ja")
                 Text("한국어").tag("ko")
             }
-            Slider(value: $values.interval, in: 0.3...2, step: 0.1) {
-                Text("刷新间隔 \(values.interval, specifier: "%.1f") 秒")
+            Slider(value: values.interval, in: 0.3...2, step: 0.1) {
+                Text("刷新间隔 \(coordinator.preferences.interval, specifier: "%.1f") 秒")
             }
-            Picker("显示模式", selection: $values.mode) {
+            Picker("显示模式", selection: values.mode) {
                 Text("覆盖原文").tag(DisplayMode.overlay)
                 Text("选区旁卡片").tag(DisplayMode.panel)
             }
-            Slider(value: $values.fontSize, in: 11...28, step: 1) { Text("字号 \(Int(values.fontSize)) pt") }
-            Slider(value: $values.opacity, in: 0.3...0.95, step: 0.01) { Text("背景不透明度 \(Int((values.opacity * 100).rounded()))%") }
+            Slider(value: values.fontSize, in: 11...28, step: 1) { Text("字号 \(Int(coordinator.preferences.fontSize)) pt") }
+            Slider(value: values.opacity, in: 0.3...0.95, step: 0.01) { Text("背景不透明度 \(Int((coordinator.preferences.opacity * 100).rounded()))%") }
         }
         .padding(20).frame(width: 380)
-        .onChange(of: values) { _, new in apply(new) }
     }
 }

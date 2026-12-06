@@ -2,7 +2,7 @@ import SwiftUI
 import TransterCore
 
 @MainActor
-final class AppCoordinator: NSObject {
+final class AppCoordinator: NSObject, ObservableObject {
     private lazy var status = StatusBarController(target: self)
     private let selector = RegionSelector()
     private let overlay: any OverlayPresenting
@@ -13,13 +13,24 @@ final class AppCoordinator: NSObject {
     private var blocks: [TranslatedBlock] = []
     private var worker: Task<Void, Never>?
     private var session = UUID()
-    private var preferences = AppSettings.load()
+    private let hover = HoverMonitor()
+    private let hoverLanguages = LanguagePackDownloadWindow()
+    private let hoverDownload = LanguagePackDownloadWindow()
+    private var downloadTask: Task<Void, Never>?
+    private var nextDownload = ContinuousClock.now
+    private var selecting = false
+    private lazy var hoverEngine = HoverWordEngine(capture: ScreenCapturer(), ocr: TextRecognizer(),
+        translator: AppleTranslator { [hoverLanguages] texts, source, target in
+            try await hoverLanguages.perform(source: source, target: target, texts: texts)
+        }, cache: cache)
+    private var excludedWindows: Set<CGWindowID> { [overlay.windowID, hover.tooltip.windowID] }
+    @Published private(set) var preferences = AppSettings.load()
     private var settingsWindow: NSWindow?
 
     init(overlay: any OverlayPresenting = OverlayPanel()) {
         self.overlay = overlay
         super.init()
-        _ = status
+        configureHover()
         if !hotkey.register(action: { [weak self] in self?.toggle() }) {
             status.message("快捷键已被占用，请使用菜单选区。")
         }
@@ -31,6 +42,8 @@ final class AppCoordinator: NSObject {
         stop()
         guard PermissionManager.ensurePermission() else { return }
         status.stopItem.isEnabled = true
+        selecting = true
+        hover.stop()
         selector.begin { [weak self] region in
             guard let self else { return }
             if let region { start(region) } else { stop() }
@@ -48,7 +61,7 @@ final class AppCoordinator: NSObject {
         let pipeline = LiveRegionPipeline(capture: ScreenCapturer(), ocr: TextRecognizer(), translator: translator,
                                           language: LanguageDetector(), cache: cache)
         worker = Task {
-            await pipeline.run(region: region, excluding: [overlay.windowID], target: preferences.target, interval: preferences.interval) { [weak self] result in
+            await pipeline.run(region: region, excluding: excludedWindows, target: preferences.target, interval: preferences.interval) { [weak self] result in
                 guard let self, token == session else { return }
                 blocks = result
                 status.message(nil)
@@ -69,6 +82,10 @@ final class AppCoordinator: NSObject {
         worker = nil
         languages.cancel()
         selector.cancel()
+        if selecting {
+            selecting = false
+            configureHover()
+        }
         region = nil
         blocks = []
         overlay.hide()
@@ -77,10 +94,11 @@ final class AppCoordinator: NSObject {
     }
     @objc func settings() {
         if settingsWindow == nil {
-            let view = SettingsView(values: preferences) { [weak self] new in self?.apply(new) }
+            let view = SettingsView(coordinator: self)
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Transter 设置"
             window.styleMask = [.titled, .closable]
+            window.acceptsMouseMovedEvents = true
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
@@ -88,10 +106,57 @@ final class AppCoordinator: NSObject {
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
-    private func apply(_ new: AppSettings) {
+    @objc func toggleHover() {
+        var new = preferences
+        if !PermissionManager.hasScreenRecordingPermission() {
+            new.hoverEnabled = PermissionManager.ensurePermission()
+        } else {
+            new.hoverEnabled.toggle()
+        }
+        apply(new)
+    }
+
+    private func configureHover() {
+        hover.stop()
+        hoverLanguages.cancel()
+        downloadTask?.cancel()
+        downloadTask = nil
+        hoverDownload.cancel()
+        let permitted = PermissionManager.hasScreenRecordingPermission()
+        status.setHover(enabled: preferences.hoverEnabled, needsPermission: preferences.hoverEnabled && !permitted)
+        guard preferences.hoverEnabled, permitted, !selecting, preferences.target != "en" else { return }
+        hover.start(settings: preferences) { [weak self] region, point in
+            guard let self else { return nil }
+            return try await hoverEngine.lookup(region: region, cursorInRegion: point, excluding: excludedWindows,
+                                                target: preferences.target)
+        } failure: { [weak self] error in self?.hoverFailed(error) }
+    }
+
+    private func hoverFailed(_ error: Error) {
+        status.message(error.localizedDescription)
+        guard case TranslationFailure.languagePackNotInstalled(let source, let target) = error,
+              downloadTask == nil, ContinuousClock.now >= nextDownload else { return }
+        downloadTask = Task {
+            do {
+                _ = try await hoverDownload.perform(source: source, target: target)
+                try Task.checkCancellation()
+                status.message(nil)
+            } catch {
+                guard !Task.isCancelled else { return }
+                status.message("语言包未就绪，请稍后再次悬停。")
+            }
+            nextDownload = ContinuousClock.now.advanced(by: .seconds(60))
+            downloadTask = nil
+        }
+    }
+
+    func apply(_ new: AppSettings) {
         let restart = preferences.target != new.target || preferences.interval != new.interval
+        let hoverChanged = preferences.hoverEnabled != new.hoverEnabled || preferences.hoverDelay != new.hoverDelay ||
+            preferences.hoverRequireOptionKey != new.hoverRequireOptionKey || preferences.target != new.target
         preferences = new
         new.save()
+        if hoverChanged || status.needsHoverPermission { configureHover() }
         guard let region else { return }
         if restart { start(region) }
         else { overlay.show(blocks, region: region, style: new.style) }

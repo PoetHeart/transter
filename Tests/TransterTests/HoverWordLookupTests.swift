@@ -1,0 +1,109 @@
+import CoreText
+import Foundation
+import Testing
+@testable import TransterCore
+
+@Test func extractsEnglishWords() {
+    let text = "（中文） “Hello,” well-known dog's don’t. 123 I a"
+    #expect(EnglishWordExtractor.ranges(in: text).map { String(text[$0]) } == ["Hello", "well-known", "dog's", "don’t"])
+}
+
+@Test func clippedHoverCoordinates() throws {
+    let screen = CGRect(x: -800, y: 100, width: 800, height: 600)
+    for (cursor, expected) in [
+        (CGPoint(x: -400, y: 400), CGPoint(x: 160, y: 42)),
+        (CGPoint(x: -797, y: 697), CGPoint(x: 3, y: 3)),
+        (CGPoint(x: -2, y: 102), CGPoint(x: 160, y: 42))
+    ] {
+        let area = try #require(CoordinateConverter.hoverRegion(cursor: cursor, screen: screen, displayID: 2, scale: 2))
+        #expect(area.cursorInRegion == expected)
+        #expect(screen.contains(area.region.appKitRect))
+        #expect(area.region.pixelSize.width == area.region.appKitRect.width * 2)
+        #expect(area.region.appKitRect.minX + expected.x == cursor.x)
+        #expect(area.region.appKitRect.maxY - expected.y == cursor.y)
+    }
+}
+
+private let example = RecognizedWord(text: "example", rectInRegion: CGRect(x: 12, y: 10, width: 40, height: 16), confidence: 1)
+
+@Test func hitsClosestWordWithinTolerance() {
+    let next = RecognizedWord(text: "next", rectInRegion: CGRect(x: 55, y: 10, width: 12, height: 16), confidence: 1)
+    let words = [example, next]
+    #expect(HoverWordHitTester.hit(CGPoint(x: 30, y: 20), in: words) == example)
+    #expect(HoverWordHitTester.hit(CGPoint(x: 54, y: 20), in: words) == next)
+    #expect(HoverWordHitTester.hit(CGPoint(x: 30, y: 32), in: words) == nil)
+}
+
+private func bitmap() throws -> CGContext {
+    try #require(CGContext(data: nil, width: 640, height: 168, bitsPerComponent: 8, bytesPerRow: 0,
+                           space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+}
+
+@Test func visionHitsRenderedArchitecture() async throws {
+    let context = try bitmap()
+    context.setFillColor(gray: 1, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 640, height: 168))
+    context.textPosition = CGPoint(x: 24, y: 70)
+    let text = NSAttributedString(string: "Hello Architecture World", attributes: [
+        NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 40, nil)])
+    let line = CTLineCreateWithAttributedString(text)
+    CTLineDraw(line, context)
+    let image = SendableCGImage(try #require(context.makeImage()))
+    let words = try await TextRecognizer().recognizeWords(image, regionSize: CGSize(width: 320, height: 84))
+    // Ground truth from glyph layout at 2x, independent of the OCR boxes.
+    for (index, expected) in [(2, "Hello"), (11, "Architecture"), (21, "World")] {
+        let x = (24 + CTLineGetOffsetForStringIndex(line, index, nil)) / 2
+        #expect(HoverWordHitTester.hit(CGPoint(x: x, y: 42), in: words)?.text == expected)
+    }
+}
+
+private struct HoverCapture: ScreenCapturing {
+    let image: SendableCGImage
+    func capture(region: ScreenRegion, excludingWindowIDs: Set<CGWindowID>) -> SendableCGImage {
+        #expect(excludingWindowIDs == [3, 4])
+        return image
+    }
+}
+
+private struct WordOCR: WordRecognizing {
+    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) -> [RecognizedWord] { [example] }
+}
+
+private actor WordTranslator: Translator {
+    let id = "mock"
+    var calls = 0
+    func translate(_ texts: [String], from source: Locale.Language?, to target: Locale.Language) -> [String] {
+        #expect(source == Locale.Language(identifier: "en"))
+        #expect(target == Locale.Language(identifier: "zh-Hans"))
+        #expect(texts == ["example"])
+        calls += 1
+        return ["  示范\n  例子  "]
+    }
+}
+
+@Test func hoverEngineCachesAndPositionsWord() async throws {
+    let context = try bitmap()
+    let capture = HoverCapture(image: SendableCGImage(try #require(context.makeImage())))
+    let translator = WordTranslator()
+    let engine = HoverWordEngine(capture: capture, ocr: WordOCR(), translator: translator, cache: TranslationCache())
+    let rect = CGRect(x: -250, y: 150, width: 100, height: 60)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 2, scale: 2))
+    let cursor = CGPoint(x: 20, y: 20)
+    for _ in 0..<2 {
+        let hit = try await engine.lookup(region: region, cursorInRegion: cursor, excluding: [3, 4], target: "zh-Hans")
+        #expect(hit?.word == "example")
+        #expect(hit?.translation == "示范 例子")
+        #expect(hit?.wordScreenRect == CGRect(x: -238, y: 184, width: 40, height: 16))
+    }
+    let skipped = try await engine.lookup(region: region, cursorInRegion: cursor, excluding: [], target: "en")
+    #expect(skipped == nil)
+    #expect(await translator.calls == 1)
+}
+
+@Test func legacySettingsPreservePreferences() throws {
+    let json = #"{"target":"ja","interval":0.8,"mode":"panel","fontSize":20,"opacity":0.6}"#
+    let old = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
+    #expect(old.target == "ja" && old.mode == .panel)
+    #expect(old.interval == 0.8 && old.fontSize == 20 && old.opacity == 0.6)
+    #expect(old.hoverEnabled && !old.hoverRequireOptionKey && old.hoverDelay == 0.22)
+}

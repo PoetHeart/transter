@@ -8,7 +8,7 @@
 - [x] **Phase 6**: Non-activating click-through overlay (`OverlayPanel`, `OverlayView` in overlay & panel modes)
 - [x] **Phase 7**: `ChangeDetector`, `LiveRegionPipeline` actor, global hotkey (`⌘⇧T`) + pipeline & detector unit tests
 - [x] **Phase 8**: `SettingsView` + `AppSettings`, `README.md`, full release build & test verification
-- [ ] **Phase 9**: Global hover English word single-line translation (`HoverWordLookup`, `HoverTooltipPanel`, `HoverMonitor`, settings & unit tests)
+- [x] **Phase 9**: Global hover English word single-line translation (`HoverWordLookup`, `HoverTooltipPanel`, `HoverMonitor`, settings & unit tests)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
@@ -31,6 +31,8 @@
 
 阶段 1–3 使用当前 CLT，链接器提示 CLT 中的两个搜索目录缺失。阶段 4 起通过 DEVELOPER_DIR 选用完整 Xcode，继续使用 SwiftPM，无须修改系统 xcode-select。
 
+阶段 9 · 使用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 运行 `swift build` 和 `swift test` 成功，16 项测试全部通过。新增 6 项覆盖英文词提取、屏幕边缘裁剪、命中容差与空白、真实 Vision 对 “Hello Architecture World” 三个词的分别定位、显式英文源语言与缓存复用、旧设置迁移。引擎测试同时核对单行译文、全局坐标反算、排除窗口 ID 和英文目标跳过。`./scripts/build_app.sh` 完成 Release 打包；未找到 Transter Dev，使用 ad-hoc 签名。`codesign --verify --deep --strict build/Transter.app` 成功。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -41,3 +43,7 @@
 - [ ] 框选外文，确认系统下载语言包并显示译文；取消后重新框选；再次使用已安装语言包。分别验证 macOS 15 的 SwiftUI 会话和 26+ 的直接会话。
 - [ ] 在其他应用前台按 ⌘⇧T 启动与停止。滚动文字，确认浮层更新、鼠标穿透、键盘焦点保留、Space 切换可见，静止时无自身译文反复被识别，停止后立即消失。
 - [ ] 在翻译中切换覆盖/卡片，在屏幕底部验证卡片上移；修改目标语言、间隔、字号及不透明度，核对实时效果和重启后的设置。
+
+- [ ] 验证首次启动时的悬停权限提示、授权并重启后自动启用，以及菜单与设置开关同步。切换 ⌥ 模式，检查静止时按下、松开和调整延迟的效果。
+- [ ] 在浏览器、PDF、图片和全屏应用中查词，在多屏边缘确认单行浮层位置、穿透和焦点。检查词内微移保持稳定，移出、点击、滚动立即隐藏，框选时暂停，区域翻译与悬停同时使用时不捕获浮层。
+- [ ] 对未安装的语言包取消下载，再次悬停，确认 60 秒冷却期内不会重复提示；下载后再次悬停验证系统译文。
