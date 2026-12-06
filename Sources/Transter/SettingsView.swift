@@ -9,6 +9,14 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Toggle("悬停翻译英文单词", isOn: values.hoverEnabled)
+            Picker("悬停取词方式", selection: values.hoverCaptureMode) {
+                Text("辅助功能优先，OCR 回退").tag(HoverCaptureMode.hybrid)
+                Text("仅辅助功能").tag(HoverCaptureMode.accessibilityOnly)
+                Text("仅屏幕 OCR").tag(HoverCaptureMode.ocrOnly)
+            }
+            Button("辅助功能授权…") {
+                if !PermissionManager.requestAccessibilityPermission() { PermissionManager.openAccessibilitySettings() }
+            }
             Toggle("登录时自动启动", isOn: Binding(get: { login.enabled }, set: login.set))
                 .onAppear { login.refresh() }
             if let message = login.message { Text(message) }

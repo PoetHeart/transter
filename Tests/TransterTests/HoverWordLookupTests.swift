@@ -109,3 +109,41 @@ private actor WordTranslator: Translator {
     #expect(old.interval == 0.8 && old.fontSize == 20 && old.opacity == 0.6)
     #expect(old.hoverEnabled && !old.hoverRequireOptionKey && old.hoverDelay == 0.22)
 }
+
+@Test func axUsesUTF16AndPrimaryDisplayCoordinates() {
+    let text = "😀 max_retry_count!"
+    #expect(AXWordLocator.range(in: text, at: 3) == NSRange(location: 3, length: 15))
+    #expect(AXWordLocator.range(in: text, at: 17) == NSRange(location: 3, length: 15))
+    #expect(AXWordLocator.range(in: text, at: 18) == nil)
+    #expect(AXWordLocator.range(in: text, at: 1) == nil)
+    let rect = CGRect(x: -300, y: 930, width: 80, height: 20)
+    #expect(AXWordLocator.flip(rect, primaryHeight: 900) == CGRect(x: -300, y: -50, width: 80, height: 20))
+}
+
+private struct MockAX: AccessibilityWordReading {
+    let hit: Bool
+    func word(at point: CGPoint) -> LocatedWord? {
+        hit ? LocatedWord(text: "example", bounds: CGRect(origin: point, size: CGSize(width: 40, height: 16))) : nil
+    }
+}
+
+private actor BlankCapture: ScreenCapturing {
+    var calls = 0
+    func capture(region: ScreenRegion, excludingWindowIDs: Set<CGWindowID>) throws -> SendableCGImage {
+        calls += 1
+        return SendableCGImage(try #require(try bitmap().makeImage()))
+    }
+}
+
+@Test func accessibilityRouting() async throws {
+    let rect = CGRect(x: 0, y: 0, width: 100, height: 60)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
+    for (mode, hit, expectedCaptures) in [(HoverCaptureMode.hybrid,true,0),(.hybrid,false,1),(.accessibilityOnly,false,0),(.ocrOnly,true,1)] {
+        let capture = BlankCapture()
+        let engine = HoverWordEngine(capture: capture, ocr: WordOCR(), translator: WordTranslator(),
+                                     cache: TranslationCache(storageURL: nil), axReader: MockAX(hit: hit))
+        let result = try await engine.lookup(region: region, cursorInRegion: CGPoint(x: 20,y: 20), excluding: [], target: "zh-Hans", mode: mode)
+        #expect((result != nil) == (hit && mode != .ocrOnly))
+        #expect(await capture.calls == expectedCaptures)
+    }
+}

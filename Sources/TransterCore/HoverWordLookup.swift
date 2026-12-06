@@ -63,6 +63,7 @@ public enum HoverWordCacheKey {
 }
 
 public actor HoverWordEngine {
+    private let axReader: (any AccessibilityWordReading)?
     private let dictionary: (any DictionaryLookingUp)?
     private let capture: any ScreenCapturing
     private let ocr: any WordRecognizing
@@ -81,7 +82,8 @@ public actor HoverWordEngine {
         spatial = nil
     }
 
-    public init(capture: any ScreenCapturing, ocr: any WordRecognizing, translator: any Translator, cache: TranslationCache, dictionary: (any DictionaryLookingUp)? = nil) {
+    public init(capture: any ScreenCapturing, ocr: any WordRecognizing, translator: any Translator, cache: TranslationCache, dictionary: (any DictionaryLookingUp)? = nil, axReader: (any AccessibilityWordReading)? = nil) {
+        self.axReader = axReader
         self.dictionary = dictionary
         self.capture = capture
         self.ocr = ocr
@@ -89,14 +91,18 @@ public actor HoverWordEngine {
         self.cache = cache
     }
 
-    public func lookup(region: ScreenRegion, cursorInRegion: CGPoint, excluding: Set<CGWindowID>, target: String, useDictionary: Bool = true) async throws -> HoverWordResult? {
+    public func lookup(region: ScreenRegion, cursorInRegion: CGPoint, excluding: Set<CGWindowID>, target: String, useDictionary: Bool = true, mode: HoverCaptureMode = .hybrid) async throws -> HoverWordResult? {
         let language = Locale.Language(identifier: target)
         let english = Locale.Language(identifier: "en")
         guard !LanguageDetector.matches(english, language) else { return nil }
         try Task.checkCancellation()
         let cursor = CGPoint(x: region.appKitRect.minX + cursorInRegion.x, y: region.appKitRect.maxY - cursorInRegion.y)
         let word: ScreenWord
-        if let spatial, spatial.display == region.displayID, spatial.expires > .now,
+        if mode != .ocrOnly, let hit = axReader?.word(at: cursor) {
+            word = ScreenWord(text: hit.text, bounds: hit.bounds)
+        } else if mode == .accessibilityOnly {
+            return nil
+        } else if let spatial, spatial.display == region.displayID, spatial.expires > .now,
            let hit = HoverWordHitTester.hit(cursor, in: spatial.words, rect: \.bounds) {
             word = hit
         } else {

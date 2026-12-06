@@ -3,6 +3,7 @@ import Foundation
 public struct AppSettings: Equatable, Codable, Sendable {
     public var hoverUseDictionary: Bool = true
     public var hoverExcludedBundleIDs: [String] = []
+    public var hoverCaptureMode: HoverCaptureMode = .hybrid
     public var target = Defaults.targetLanguage
     public var interval = 0.5
     public var mode = DisplayMode.overlay
@@ -17,6 +18,7 @@ public struct AppSettings: Equatable, Codable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hoverUseDictionary = try values.decodeIfPresent(Bool.self, forKey: .hoverUseDictionary) ?? hoverUseDictionary
         hoverExcludedBundleIDs = try values.decodeIfPresent([String].self, forKey: .hoverExcludedBundleIDs) ?? hoverExcludedBundleIDs
+        hoverCaptureMode = try values.decodeIfPresent(HoverCaptureMode.self, forKey: .hoverCaptureMode) ?? hoverCaptureMode
         target = try values.decode(String.self, forKey: .target)
         interval = try values.decode(Double.self, forKey: .interval)
         mode = try values.decode(DisplayMode.self, forKey: .mode)

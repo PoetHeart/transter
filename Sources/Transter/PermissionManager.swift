@@ -2,6 +2,15 @@ import AppKit
 
 @MainActor
 enum PermissionManager {
+    static func hasAccessibilityPermission() -> Bool { AXIsProcessTrusted() }
+    @discardableResult static func requestAccessibilityPermission() -> Bool {
+        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    }
+    static func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
     static func hasScreenRecordingPermission() -> Bool { CGPreflightScreenCaptureAccess() }
     static func requestScreenRecordingPermission() -> Bool { CGRequestScreenCaptureAccess() }
     static func openScreenRecordingSettings() {

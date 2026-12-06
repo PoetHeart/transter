@@ -26,7 +26,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     private lazy var hoverEngine = HoverWordEngine(capture: capturer, ocr: TextRecognizer(),
         translator: AppleTranslator { [hoverLanguages] texts, source, target in
             try await hoverLanguages.perform(source: source, target: target, texts: texts)
-        }, cache: cache, dictionary: SystemDictionaryLookup())
+        }, cache: cache, dictionary: SystemDictionaryLookup(), axReader: AccessibilityWordReader())
     private var excludedWindows: Set<CGWindowID> { [overlay.windowID, hover.tooltip.windowID] }
     @Published private(set) var preferences = AppSettings.load()
     private var settingsWindow: NSWindow?
@@ -128,21 +128,29 @@ final class AppCoordinator: NSObject, ObservableObject {
     }
     @objc func toggleHover() {
         var new = preferences
-        if !PermissionManager.hasScreenRecordingPermission() {
-            new.hoverEnabled = PermissionManager.ensurePermission()
+        if !hoverPermitted {
+            new.hoverEnabled = preferences.hoverCaptureMode == .accessibilityOnly
+                ? PermissionManager.requestAccessibilityPermission() : PermissionManager.ensurePermission()
         } else {
             new.hoverEnabled.toggle()
         }
         apply(new)
     }
 
+    private var hoverPermitted: Bool {
+        switch preferences.hoverCaptureMode {
+        case .hybrid: PermissionManager.hasAccessibilityPermission() || PermissionManager.hasScreenRecordingPermission()
+        case .accessibilityOnly: PermissionManager.hasAccessibilityPermission()
+        case .ocrOnly: PermissionManager.hasScreenRecordingPermission()
+        }
+    }
     private func configureHover() {
         hover.stop()
         hoverLanguages.cancel()
         downloadTask?.cancel()
         downloadTask = nil
         hoverDownload.cancel()
-        let permitted = PermissionManager.hasScreenRecordingPermission()
+        let permitted = hoverPermitted
         defer { refreshStatus(permitted: permitted) }
         guard preferences.hoverEnabled, permitted, !selecting, preferences.target != "en" else { return }
         hover.start(settings: preferences, invalidate: { [hoverEngine] in
@@ -150,13 +158,15 @@ final class AppCoordinator: NSObject, ObservableObject {
         }) { [weak self] region, point in
             guard let self else { return nil }
             return try await hoverEngine.lookup(region: region, cursorInRegion: point, excluding: excludedWindows,
-                                                target: preferences.target, useDictionary: preferences.hoverUseDictionary)
+                                                target: preferences.target, useDictionary: preferences.hoverUseDictionary,
+                                                mode: preferences.hoverCaptureMode == .hybrid && !PermissionManager.hasScreenRecordingPermission()
+                                                    ? .accessibilityOnly : preferences.hoverCaptureMode)
         } failure: { [weak self] error in self?.hoverFailed(error) }
     }
 
-    private func refreshStatus(permitted: Bool = PermissionManager.hasScreenRecordingPermission()) {
+    private func refreshStatus(permitted: Bool? = nil) {
         status.update(hoverEnabled: preferences.hoverEnabled, hoverActive: hover.isMonitoring,
-                      regionActive: selecting || region != nil, permitted: permitted)
+                      regionActive: selecting || region != nil, permitted: permitted ?? hoverPermitted)
     }
 
     private func hoverFailed(_ error: Error) {
@@ -181,7 +191,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     func apply(_ new: AppSettings) {
         let restart = preferences.target != new.target || preferences.interval != new.interval
         let hoverChanged = preferences.hoverEnabled != new.hoverEnabled || preferences.hoverDelay != new.hoverDelay ||
-            preferences.hoverExcludedBundleIDs != new.hoverExcludedBundleIDs || preferences.hoverRequireOptionKey != new.hoverRequireOptionKey || preferences.target != new.target
+            preferences.hoverCaptureMode != new.hoverCaptureMode || preferences.hoverExcludedBundleIDs != new.hoverExcludedBundleIDs || preferences.hoverRequireOptionKey != new.hoverRequireOptionKey || preferences.target != new.target
         preferences = new
         new.save()
         if hoverChanged || status.needsHoverPermission { configureHover() }

@@ -20,7 +20,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         hoverItem.state = hoverEnabled ? .on : .off
         permissionHint.isHidden = !hoverEnabled || permitted
         stopItem.isEnabled = regionActive
-        item.button?.alphaValue = permitted && (hoverActive || regionActive) ? 1.0 : 0.45
+        item.button?.alphaValue = (permitted && hoverActive) || regionActive ? 1.0 : 0.45
     }
 
     private var stopItem = NSMenuItem()
@@ -46,7 +46,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         exclusion.target = target
         menu.addItem(exclusion)
         menu.delegate = self
-        permissionHint.title = "点击悬停翻译开关以授权屏幕录制"
+        permissionHint.title = "请在设置中授权当前悬停取词方式"
         permissionHint.isEnabled = false
         menu.addItem(permissionHint)
         menu.addItem(.separator())

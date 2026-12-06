@@ -12,7 +12,7 @@
 - [x] **Phase 10**: Performance & responsiveness optimizations (session/filter/stream caching, blank precheck, fast-then-accurate OCR, spatial word cache, reusable overlay/AppKit tooltip, event-driven hover monitor, case-normalized word cache)
 - [x] **Phase 11**: Identifier camelCase/snake_case splitting, macOS offline `DictionaryServices` phonetics & multi-sense glosses, and 5000-entry persistent disk `TranslationCache`
 - [x] **Phase 12**: Global hover toggle hotkey (`⌘⇧H`), frontmost-app exclusion blacklist, and `SMAppService` Launch at Login
-- [ ] **Phase 13**: Accessibility (`AXUIElement`) zero-screen-recording hover word lookup + Hybrid / AX-only / OCR-only mode switching
+- [x] **Phase 13**: Accessibility (`AXUIElement`) zero-screen-recording hover word lookup + Hybrid / AX-only / OCR-only mode switching
 - [ ] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
 
 ## Verification Log
@@ -59,6 +59,10 @@
 
 完整 Xcode 下 swift build、swift test 零警告零错误，26 项通过。已覆盖旧设置迁移、Bundle ID 精确匹配与持久化。
 
+### 阶段 13
+
+完整 Xcode 下 swift build、swift test 零警告零错误，28 项通过。测试验证 AX 命中或仅 AX 模式不截图、混合模式未命中回退截图，以及 UTF-16 词框和跨屏坐标转换。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -76,3 +80,4 @@
 
 - [ ] 阶段 10：对同一静态选区和滚动页面分别测量 CPU、GPU、内存与查词延迟。切换应用、点击和滚动后在旧词位置重新查词，核验浮层内容。反复启停、切换选区和卡片模式，检查捕获流释放、卡片高度和浮层穿透。
 - [ ] 阶段 12：验证 ⌘⇧H、菜单忽略前台应用和登录项审批、注销后启动。
+- [ ] 阶段 13：仅授权辅助功能，在编辑器与按钮上悬停；再授权录屏，在图片与外接屏验证 OCR 回退。
