@@ -1,0 +1,81 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import TransterCore
+
+private func pattern(reverse: Bool, perturb: Bool = false) throws -> SendableCGImage {
+    let context = try #require(CGContext(data: nil, width: 9, height: 8, bitsPerComponent: 8, bytesPerRow: 9,
+                                         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+    for x in 0..<9 {
+        context.setFillColor(gray: CGFloat(reverse ? 8 - x : x) / 8, alpha: 1)
+        context.fill(CGRect(x: x, y: 0, width: 1, height: 8))
+    }
+    if perturb { context.setFillColor(gray: 0, alpha: 1); context.fill(CGRect(x: 4, y: 4, width: 1, height: 1)) }
+    return SendableCGImage(try #require(context.makeImage()))
+}
+@Test func detectsFrameAndTextChanges() throws {
+    let a = try pattern(reverse: false), b = try pattern(reverse: true)
+    var detector = ChangeDetector()
+    let initial = detector.imageChanged(a.cgImage)
+    #expect(initial)
+    let unchanged = detector.imageChanged(a.cgImage)
+    #expect(!unchanged)
+    let similar = try pattern(reverse: false, perturb: true)
+    let minor = detector.imageChanged(similar.cgImage)
+    #expect(!minor)
+    let major = detector.imageChanged(b.cgImage)
+    #expect(major)
+    let firstText = detector.textChanged([TextParagraph(text: " Hello  there ", rectInRegion: .zero)])
+    #expect(firstText)
+    let sameText = detector.textChanged([TextParagraph(text: "Hello there", rectInRegion: .zero)])
+    #expect(!sameText)
+    detector.reset()
+    let afterReset = detector.imageChanged(b.cgImage)
+    #expect(afterReset)
+}
+private actor Capture: ScreenCapturing {
+    let frames: [SendableCGImage]
+    var count = 0
+    init(_ frames: [SendableCGImage]) { self.frames = frames }
+    func capture(region: ScreenRegion, excludingWindowIDs: Set<CGWindowID>) -> SendableCGImage {
+        defer { count += 1 }
+        return frames[min(count, frames.count - 1)]
+    }
+}
+private actor OCR: TextRecognizing {
+    var count = 0
+    func recognize(_ image: SendableCGImage, regionSize: CGSize) -> [RecognizedLine] {
+        count += 1
+        return [RecognizedLine(text: "Hello there", rectInRegion: CGRect(x: count, y: 0, width: 90, height: 20), confidence: 1)]
+    }
+}
+private actor StubTranslator: Translator {
+    let id = "stub"
+    var count = 0
+    func translate(_ texts: [String], from source: Locale.Language?, to target: Locale.Language) -> [String] {
+        count += 1
+        return texts.map { _ in "你好" }
+    }
+}
+@Test func pipelineDeduplicatesAndStops() async throws {
+    let a = try pattern(reverse: false)
+    let capture = Capture([a, a, a, try pattern(reverse: true)])
+    let ocr = OCR(), translator = StubTranslator(), cache = TranslationCache()
+    let pipeline = LiveRegionPipeline(capture: capture, ocr: ocr, translator: translator, language: LanguageDetector(), cache: cache)
+    let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
+    for _ in 0..<3 { _ = try await pipeline.frame(region: region, excluding: [], target: "zh-Hans") }
+    #expect(await ocr.count == 1)
+    #expect(await translator.count == 1)
+    let moved = try await pipeline.frame(region: region, excluding: [], target: "zh-Hans")
+    #expect(moved?.first?.rectInRegion.minX == 2)
+    #expect(await ocr.count == 2)
+    #expect(await translator.count == 1)
+    let next = LiveRegionPipeline(capture: capture, ocr: ocr, translator: translator, language: LanguageDetector(), cache: cache)
+    let cached = try await next.frame(region: region, excluding: [], target: "zh-Hans")
+    #expect(cached?.first?.translatedText == "你好")
+    #expect(await translator.count == 1)
+    await next.stop()
+    await #expect(throws: CancellationError.self) { try await next.frame(region: region, excluding: [], target: "zh-Hans") }
+    #expect(await capture.count == 5)
+}
