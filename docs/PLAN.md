@@ -336,6 +336,39 @@ public protocol Translator: Sendable {
   - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过，`./scripts/build_app.sh` 与 `codesign --verify --deep --strict build/Transter.app` 通过。
   - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 git commit（`feat(phase-9): global hover English word single-line translation`）。
 
+### 阶段 10：低占用与高流畅度性能优化（全部 6 项）
+- **目标**：在不增加新系统权限、不破坏任何已有功能的前提下，全面降低 CPU/GPU/内存占用并显著缩短悬停查词与区域翻译延迟。
+- **优化项 1：`AppleTranslator` 会话与可用性缓存**
+  - 将 `AppleTranslator` 改为 `public actor AppleTranslator: Translator`（兼容已有 `id` 和 `init`）。
+  - 按 `(sourceIdentifier, targetIdentifier)` 缓存已确认 `.installed` 的状态，并在 `#available(macOS 26, *)` 下缓存复用 `TranslationSession(installedSource:target:)`（避免每次查词都重建 XPC/翻译会话）。
+  - 翻译抛错时自动清除对应语言对的缓存会话和状态，保证异常后可自愈；非 `.installed` 状态不缓存，确保用户下载完语言包后立刻可用。
+  - 在 `AppCoordinator` 中复用水热实例，避免每次切换选区重建丢弃会话缓存。
+- **优化项 2：`ScreenCapturer` 缓存 `SCContentFilter` + 区域模式持久 `SCStream`**
+  - 在 `ScreenCapturer` actor 中按 `(displayID, excludingWindowIDs)` 缓存 `SCContentFilter`（TTL 约 8 秒；截屏报错时自动清缓存刷新重试一次），避免每次悬停或每帧都调用 `SCShareableContent.excludingDesktopWindows(...)` 枚举全系统窗口。
+  - 为持续区域监控模式增加轻量持久流捕获会话（或 `SCStream` 帧缓冲，配置 `minimumFrameInterval` 与 `queueDepth = 1`，停止时彻底 `stopCapture()` 释放；若流启动失败自动回退到单帧 `SCScreenshotManager`），减少周期性启停截图管线的 GPU/WindowServer 开销。
+- **优化项 3：悬停 OCR 提速三件套（空白快筛 + 先 `.fast` 后 `.accurate` + 同行邻词空间缓存）**
+  - **空白/纯色预检（`HoverImagePrecheck`）**：纯函数检查光标周围小区域（约 `48 × 28 pt` 对应像素）的灰度亮度跨度（`max - min < 14` 视为纯色留白），直接跳过 Vision OCR（耗时 `< 0.5ms`）。
+  - **两阶段 OCR**：默认悬停截屏尺寸收紧至 `280 × 68 pt`；`WordRecognizing` 支持 `fast: Bool`（或 `recognizeWordsFast` + `recognizeWords`），`HoverWordEngine` 先跑 `.fast` 并做命中测试，命中则立即返回，未命中再回退 `.accurate`（兼顾极速与小字准确率）。
+  - **同行邻词空间缓存**：`HoverWordEngine` 缓存最近一次 OCR 识别出的所有 `[RecognizedWord]` 全局屏幕坐标（短 TTL `1.5s`），提供 `invalidateSpatialCache()`。鼠标在同一行移到相邻单词时直接命中内存词表，**0 截屏、0 OCR**；滚动、点击、切换前台应用或超时立即失效。
+- **优化项 4：浮层视图复用（消除频繁重建 `NSHostingView`）**
+  - `HoverTooltipPanel` 改为纯轻量 AppKit 视图（圆角暗色背景层 + 复用 `NSTextField(labelWithString:)`，零 SwiftUI 托管重建开销），每次 `show` 仅更新文字与 `setFrame`。
+  - `OverlayPanel` 复用单一状态对象与单一 `NSHostingView`，每次 `show` 仅更新状态与 `setFrame`，不再反复销毁重建 `NSHostingView`。
+- **优化项 5：降低 `HoverMonitor` 事件风暴与 0 空转唤醒**
+  - `mouseMoved` 防抖改用单个可取消 `DispatchWorkItem`（移动距离 `< 3 pt` 且已有待触发计划时不重复取消重建），仅在停顿到期时创建异步查词 `Task`。
+  - 移除 50ms `optionWatcher` 轮询，改用 `.flagsChanged` 全局 + 本地事件监听 `⌥` 键状态变化，空闲时 0 CPU 唤醒。
+  - 监听点击、滚轮与前台应用切换（`NSWorkspace.didActivateApplicationNotification`），触发时立刻清空空间词缓存并隐藏悬停浮层。
+- **优化项 6：词缓存键大小写归一化**
+  - 新增 `HoverWordCacheKey.normalize(_ word: String) -> String`：全大写英文缩写（如 `API`、`HTTP`、`JSON`）保持原样，普通词与首字母大写词（如 `Example` / `example`）统一转小写作为缓存键，提高命中率。
+- **自动验收（Codex 执行，必须全部通过）**：
+  - 新增 `HoverPerformanceTests.swift`（或扩展测试），覆盖：
+    1. `HoverImagePrecheck` 对纯色图返回 `false`，对渲染文字图返回 `true`；
+    2. 同行邻词空间缓存：先查 `"Hello"` 触发 1 次截屏 + 1 次 OCR，随后光标移到同行 `"World"` 直接命中空间缓存（截屏和 OCR 次数仍为 1），调用 `invalidateSpatialCache()` 后重新截屏；
+    3. 先 `.fast` 后 `.accurate` 回退逻辑：`.fast` 命中不调用 `.accurate`，`.fast` 未命中时调用 `.accurate`；
+    4. `HoverWordCacheKey.normalize`：`"Example"` 与 `"example"` 归一一致并共享缓存，`"API"` 与 `"api"` 保持区分；
+    5. 原有 16 项测试全部保持通过。
+  - 运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过，`./scripts/build_app.sh` 零警告零错误，并通过 `codesign --verify --deep --strict build/Transter.app`。
+  - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 git commit（`perf(phase-10): cache sessions/filters, optimize hover OCR and reuse overlay views`）。
+
 ---
 
 ## 4. 后续 V2 扩展预留（本轮不实现）
