@@ -6,8 +6,8 @@ Read `docs/PLAN.md` for the full architecture and phase specifications, and trac
 
 ## Verified Local Environment (Do Not Guess)
 - **OS**: macOS 27.2.1 (Apple Silicon, `arm64`)
-- **Toolchain**: Swift 6.4.2 (`swift build` / `swift test`)
-- **Constraint**: Command Line Tools ONLY — **Xcode is NOT installed**. Never run `xcodebuild` or depend on `.xcodeproj`.
+- **Toolchain**: Swift 6.4.2 (`swift build` / `swift test`), active `xcode-select` is `/Library/Developer/CommandLineTools` (Xcode 27.2 is also installed at `/Applications/Xcode.app`).
+- **Build Choice**: Intentionally use **Swift Package Manager** (`Package.swift` + `scripts/build_app.sh`) — do NOT create `.xcodeproj` or rely on `xcodebuild`.
 - **Available System Frameworks** (verified in `/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk`):
   - `ScreenCaptureKit` (`SCShareableContent`, `SCContentFilter`, `SCScreenshotManager`)
   - `Vision` (`VNRecognizeTextRequest`)
