@@ -116,6 +116,7 @@
 - 按功能领域建立子目录（`Capture/`、`OCR/`、`Hover/`、`Translation/`、`Pipeline/`、`Layout/`、`Controllers/` 等），并将 `AppCoordinator` 拆出 `HoverController`、`RegionController`、`SubtitleController`。
 - 更新 `AGENTS.md`，将历史计划归档至 `docs/history/PLAN_PHASES_1_18.md` 并新增简洁的 `docs/ARCHITECTURE.md`；新增 `.github/workflows/ci.yml`；`scripts/build_app.sh` 自动按 Git 提交数写入 `CFBundleVersion`；移除重复的 `scripts/run.sh`，统一保留 `启动 Transter.command`。
 - 完整 Xcode 工具链下 Debug / Release 构建零警告零错误，全部 56 项单元测试通过，打包、`plutil -lint` 与 `codesign --verify --deep --strict` 均通过。
+- 新增 `scripts/package_release.sh`，一键执行全量单测、Release 打包签名与校验，并在 `build/release/` 下生成带 `/Applications` 拖拽软链的 `.dmg`、保留签名的 `.zip` 及 `SHA256SUMS.txt`（默认版本 `1.0.0`）。
 
 ## Manual Verification
 

@@ -71,6 +71,9 @@ swift test
 # 仅构建打包 build/Transter.app（自动生成图标并按 Git 提交数递增 CFBundleVersion）
 ./scripts/build_app.sh
 
+# 打包可分发的 Release 产物（.dmg / .zip / SHA256SUMS.txt，输出至 build/release/）
+./scripts/package_release.sh
+
 # 构建并安装到 /Applications/Transter.app（支持 Spotlight 聚焦启动与更稳定的开机自启）
 ./scripts/install_app.sh
 ```
