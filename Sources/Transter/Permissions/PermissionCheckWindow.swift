@@ -5,6 +5,9 @@ import TransterPlatform
 @MainActor
 final class PermissionCheckWindow: NSObject, NSWindowDelegate, ObservableObject {
     @Published private(set) var snapshot: PermissionSnapshot
+    @Published private(set) var currentRequest: CheckedPermission?
+    @Published private(set) var waitingForSettings = false
+    private var requestTask: Task<Void, Never>?
     private let tracker: PermissionTracker
     private var window: NSWindow?
     private var poll: Task<Void, Never>?
@@ -44,7 +47,41 @@ final class PermissionCheckWindow: NSObject, NSWindowDelegate, ObservableObject 
         }
     }
 
+    func requestPermissions() {
+        guard requestTask == nil else { return }
+        // Screen recording comes last because macOS can require an app restart.
+        let order: [CheckedPermission] = [.speech, .accessibility, .screen]
+        requestTask = Task {
+            for permission in order {
+                guard !Task.isCancelled else { return }
+                refresh()
+                guard snapshot[permission] != .authorized else { continue }
+                if permission == .speech && snapshot.speech == .restricted { continue }
+                let wasPending = snapshot[permission] == .pending
+                currentRequest = permission
+                await PermissionManager.performAction(for: permission)
+                guard !Task.isCancelled else { return }
+                refresh()
+                // A native speech prompt already collected the user's decision.
+                guard !wasPending, snapshot[permission] != .authorized else { continue }
+                waitingForSettings = true
+                while waitingForSettings && snapshot[permission] != .authorized {
+                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                }
+                waitingForSettings = false
+            }
+            currentRequest = nil
+            requestTask = nil
+        }
+    }
+
+    func skipCurrentPermission() { waitingForSettings = false }
+
     func windowWillClose(_ notification: Notification) {
+        requestTask?.cancel()
+        requestTask = nil
+        currentRequest = nil
+        waitingForSettings = false
         poll?.cancel()
         poll = nil
         window = nil
@@ -78,10 +115,29 @@ private struct PermissionCheckView: View {
                             checker.refresh()
                         }
                     }
+                    .disabled(checker.currentRequest != nil)
                 }
                 Divider()
             }
-            Button("重新检测") { checker.refresh() }
+            HStack {
+                if let permission = checker.currentRequest {
+                    Text("请在系统提示或设置中确认「\(permission.rawValue)」")
+                        .font(.callout)
+                    Spacer()
+                    if checker.waitingForSettings {
+                        Button("跳过此项") { checker.skipCurrentPermission() }
+                    }
+                } else {
+                    Button("重新检测") { checker.refresh() }
+                    Spacer()
+                    Button("一键申请权限") { checker.requestPermissions() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(CheckedPermission.allCases.allSatisfy {
+                            checker.snapshot[$0] == .authorized ||
+                                ($0 == .speech && checker.snapshot.speech == .restricted)
+                        })
+                }
+            }
         }
         .padding(22)
         .frame(width: 490)
