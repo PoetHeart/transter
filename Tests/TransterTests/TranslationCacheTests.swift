@@ -41,3 +41,11 @@ import TransterCore
     try await cache.flush()
     #expect(await TranslationCache(storageURL: url).get("word", target: "zh-Hans") == "词")
 }
+
+@Test func dictionaryKeepsPunctuationAndBoundsSingleSenses() {
+    let phrase = "列出、列举，逐一…说明"
+    #expect(DictionaryEntryParser.parse("list verb " + phrase + " ▸ example 例子", word: "list") == phrase)
+    let long = String(repeating: "单", count: 50)
+    #expect(DictionaryEntryParser.parse("one noun ① " + long + " ② 一个", word: "one")
+            == String(long.prefix(35)) + "…；一个")
+}

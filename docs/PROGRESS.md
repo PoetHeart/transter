@@ -14,7 +14,7 @@
 - [x] **Phase 12**: Global hover toggle hotkey (`⌘⇧H`), frontmost-app exclusion blacklist, and `SMAppService` Launch at Login
 - [x] **Phase 13**: Accessibility (`AXUIElement`) zero-screen-recording hover word lookup + Hybrid / AX-only / OCR-only mode switching
 - [x] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
-- [ ] **Phase 15**: Polish & bugfixes (styled hover tooltip, auto permission recheck, subtitle icon state, improved dictionary & cache isolation, grouped settings + LLM connection test, custom `AppIcon.icns`, smart-restart launcher & install script)
+- [x] **Phase 15**: Polish & bugfixes (styled hover tooltip, auto permission recheck, subtitle icon state, improved dictionary & cache isolation, grouped settings + LLM connection test, custom `AppIcon.icns`, smart-restart launcher & install script)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
@@ -74,6 +74,14 @@
 - 悬停释义支持最多四行，宽度上限 520 pt。OCR 捕获范围扩大至 420 × 104 pt，中心对比度预检范围为 48 × 28 pt。字幕宽度上限提高至 920 pt，按实际标签宽度测高并增加 8 pt 余量。
 - 完整 Xcode 工具链下 Debug 构建和 35 项测试通过。新增测试覆盖同一托管视图同步切换长短译文、四向摆放、覆盖块换行避让、悬停提示行数及屏幕边缘。Release 打包成功，已核验 Info.plist、可执行文件、Resources 目录及严格深度签名。本机使用 ad-hoc 签名。
 
+### 阶段 15 · 2026-12-07
+
+- 悬停浮层按外观设置渲染背景、原词、音标和译文，使用实际富文本测量换行。菜单打开、应用激活和等待辅助功能授权期间的两秒轮询均可恢复监听。授权后停止轮询，字幕单独运行时菜单图标也保持全亮。
+- 词典保留单义项内部中文标点，单项上限 36 字符。词典开关变更后重置悬停结果，机翻缓存独立复用。设置页采用原生分组，提供三个引擎预设和使用当前表单配置的连接测试。
+- 完整 Xcode 工具链下 Debug 与 Release 零编译警告、零错误。全量 40 项测试通过，新增 5 项覆盖富文本分层与字号测量、图标活跃状态组合、词典标点与限长、重复切换词典后的缓存隔离、连接测试的表单密钥与 HTTP 错误。
+- 打包脚本从缺失图标的状态生成双语叠卡图标。包内 AppIcon.icns 非空（834,288 字节）且与源文件一致，Info.plist 的 CFBundleIconFile 为 AppIcon。可执行文件、plutil -lint、codesign --verify --deep --strict 全部通过。本机缺少 Transter Dev，脚本按约定输出提示并使用 ad-hoc 签名。
+- 全部 Shell 脚本和双击启动器通过 bash -n。模拟进程验证了预先构建新版后重启旧进程、复用较新进程两种情况。安装脚本仅做语法检查，未执行安装。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -95,3 +103,5 @@
 - [ ] 阶段 12：验证 ⌘⇧H、菜单忽略前台应用和登录项审批、注销后启动。
 - [ ] 阶段 13：仅授权辅助功能，在编辑器与按钮上悬停；再授权录屏，在图片与外接屏验证 OCR 回退。
 - [ ] 阶段 14：使用实际 Ollama 或兼容端点验证钥匙串保存与翻译；在 macOS 26+ 与 macOS 15 分别授权、播放系统音频，验证语音模型下载、双语字幕、跨 Space、连续启停和其他应用焦点。
+
+- [ ] 阶段 15：在系统设置勾选辅助功能后切回桌面，核对自动恢复悬停。调大字号并改变透明度，检查跨屏换行；仅开启字幕时检查菜单图标。使用实际服务测试预设与连接反馈，在 Finder 查看应用图标、双击启动器验证旧进程退出。

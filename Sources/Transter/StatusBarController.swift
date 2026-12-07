@@ -5,6 +5,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private weak var coordinator: AppCoordinator?
     private let exclusion = NSMenuItem()
     func menuWillOpen(_ menu: NSMenu) {
+        coordinator?.recheckHoverPermission()
         let app = NSWorkspace.shared.frontmostApplication
         exclusion.representedObject = app?.bundleIdentifier
         exclusion.isEnabled = app?.bundleIdentifier != nil
@@ -16,11 +17,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let permissionHint = NSMenuItem()
     var needsHoverPermission: Bool { !permissionHint.isHidden }
 
-    func update(hoverEnabled: Bool, hoverActive: Bool, regionActive: Bool, permitted: Bool) {
+    func update(hoverEnabled: Bool, hoverActive: Bool, regionActive: Bool, subtitlesActive: Bool, permitted: Bool) {
         hoverItem.state = hoverEnabled ? .on : .off
         permissionHint.isHidden = !hoverEnabled || permitted
         stopItem.isEnabled = regionActive
-        item.button?.alphaValue = (permitted && hoverActive) || regionActive ? 1.0 : 0.45
+        setSubtitles(active: subtitlesActive)
+        item.button?.alphaValue = Self.iconAlpha(hover: permitted && hoverActive, region: regionActive, subtitles: subtitlesActive)
+    }
+
+    static func iconAlpha(hover: Bool, region: Bool, subtitles: Bool) -> CGFloat {
+        hover || region || subtitles ? 1 : 0.45
     }
 
     private let subtitleItem = NSMenuItem()

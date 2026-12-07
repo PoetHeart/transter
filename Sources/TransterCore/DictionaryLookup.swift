@@ -35,8 +35,9 @@ public enum DictionaryEntryParser {
         for part in body.components(separatedBy: CharacterSet(charactersIn: "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳")) {
             let clean = (part.components(separatedBy: "▸").first ?? "")
                 .replacingOccurrences(of: #"\([^)]*\)|‹[^›]*›|«[^»]*»"#, with: "", options: .regularExpression)
-            if let range = clean.range(of: #"\p{Han}[\p{Han}…]*"#, options: .regularExpression) {
-                let gloss = String(clean[range])
+            if let range = clean.range(of: #"\p{Han}+(?:[、，,…]*\p{Han}+)*"#, options: .regularExpression) {
+                let phrase = clean[range]
+                let gloss = phrase.count > 36 ? String(phrase.prefix(35)) + "…" : String(phrase)
                 if !senses.contains(gloss) { senses.append(gloss) }
             }
             if senses.count == 3 { break }

@@ -40,13 +40,13 @@ final class AppCoordinator: NSObject, ObservableObject {
     @objc func toggleSubtitles() {
         if subtitles.active { subtitles.stop() }
         else if PermissionManager.ensurePermission() { startSubtitles() }
-        status.setSubtitles(active: subtitles.active)
+        refreshStatus()
     }
     private func startSubtitles() {
         subtitles.start(settings: preferences, translator: selectedTranslator(apple), cache: cache, translationError: { [weak self] error in
             self?.status.message(error.localizedDescription)
         }) { [weak self] error in
-            self?.status.setSubtitles(active: false)
+            self?.refreshStatus()
             self?.status.message(error?.localizedDescription)
         }
     }
@@ -133,7 +133,7 @@ final class AppCoordinator: NSObject, ObservableObject {
             let view = SettingsView(coordinator: self)
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Transter 设置"
-            window.styleMask = [.titled, .closable]
+            window.styleMask = [.titled, .closable, .resizable]
             window.acceptsMouseMovedEvents = true
             window.isReleasedWhenClosed = false
             window.center()
@@ -151,11 +151,11 @@ final class AppCoordinator: NSObject, ObservableObject {
     }
     @objc func toggleHover() {
         var new = preferences
-        if !hoverPermitted {
-            new.hoverEnabled = preferences.hoverCaptureMode == .accessibilityOnly
-                ? PermissionManager.requestAccessibilityPermission() : PermissionManager.ensurePermission()
-        } else {
-            new.hoverEnabled.toggle()
+        new.hoverEnabled.toggle()
+        if new.hoverEnabled && !hoverPermitted {
+            if preferences.hoverCaptureMode == .accessibilityOnly {
+                _ = PermissionManager.requestAccessibilityPermission()
+            } else { _ = PermissionManager.ensurePermission() }
         }
         apply(new)
     }
@@ -167,7 +167,36 @@ final class AppCoordinator: NSObject, ObservableObject {
         case .ocrOnly: PermissionManager.hasScreenRecordingPermission()
         }
     }
+    private var permissionPoll: Task<Void, Never>?
+
+    func recheckHoverPermission() {
+        let permitted = hoverPermitted
+        let shouldMonitor = preferences.hoverEnabled && permitted && !selecting && preferences.target != "en"
+        if shouldMonitor != hover.isMonitoring { configureHover() }
+        else { refreshStatus(permitted: permitted) }
+        updatePermissionPoll()
+    }
+
+    private func updatePermissionPoll() {
+        guard preferences.hoverEnabled, preferences.hoverCaptureMode != .ocrOnly,
+              !PermissionManager.hasAccessibilityPermission() else {
+            permissionPoll?.cancel()
+            permissionPoll = nil
+            return
+        }
+        guard permissionPoll == nil else { return }
+        permissionPoll = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                guard let self else { return }
+                self.recheckHoverPermission()
+            }
+        }
+    }
+
     private func configureHover() {
+        hover.tooltip.style = preferences.style
+        updatePermissionPoll()
         hover.stop()
         hoverLanguages.cancel()
         downloadTask?.cancel()
@@ -189,7 +218,7 @@ final class AppCoordinator: NSObject, ObservableObject {
 
     private func refreshStatus(permitted: Bool? = nil) {
         status.update(hoverEnabled: preferences.hoverEnabled, hoverActive: hover.isMonitoring,
-                      regionActive: selecting || region != nil, permitted: permitted ?? hoverPermitted)
+                      regionActive: selecting || region != nil, subtitlesActive: subtitles.active, permitted: permitted ?? hoverPermitted)
     }
 
     private func hoverFailed(_ error: Error) {
@@ -216,7 +245,8 @@ final class AppCoordinator: NSObject, ObservableObject {
         let restartAudio = engineChanged || preferences.target != new.target || preferences.audioLanguage != new.audioLanguage
         let restart = engineChanged || preferences.target != new.target || preferences.interval != new.interval
         let hoverChanged = engineChanged || preferences.hoverEnabled != new.hoverEnabled || preferences.hoverDelay != new.hoverDelay ||
-            preferences.hoverCaptureMode != new.hoverCaptureMode || preferences.hoverExcludedBundleIDs != new.hoverExcludedBundleIDs || preferences.hoverRequireOptionKey != new.hoverRequireOptionKey || preferences.target != new.target
+            preferences.hoverUseDictionary != new.hoverUseDictionary || preferences.hoverCaptureMode != new.hoverCaptureMode || preferences.hoverExcludedBundleIDs != new.hoverExcludedBundleIDs || preferences.hoverRequireOptionKey != new.hoverRequireOptionKey || preferences.target != new.target
+        hover.tooltip.style = new.style
         preferences = new
         new.save()
         if engineChanged { hoverEngine = makeHoverEngine() }

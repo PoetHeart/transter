@@ -8,58 +8,66 @@ struct SettingsView: View {
     @StateObject private var login = LaunchAtLoginManager()
     var body: some View {
         TabView {
-            ScrollView { general.padding() }.tabItem { Text("翻译与悬停") }
-            EngineSettings(coordinator: coordinator).padding().tabItem { Text("引擎与字幕") }
-        }.frame(width: 480, height: 500)
+            general.tabItem { Text("翻译与悬停") }
+            EngineSettings(coordinator: coordinator).tabItem { Text("引擎与字幕") }
+        }.frame(minWidth: 520, idealWidth: 600, minHeight: 530, idealHeight: 620)
     }
     private var general: some View {
         Form {
-            Toggle("悬停翻译英文单词", isOn: values.hoverEnabled)
-            Picker("悬停取词方式", selection: values.hoverCaptureMode) {
-                Text("辅助功能优先，OCR 回退").tag(HoverCaptureMode.hybrid)
-                Text("仅辅助功能").tag(HoverCaptureMode.accessibilityOnly)
-                Text("仅屏幕 OCR").tag(HoverCaptureMode.ocrOnly)
-            }
-            Button("辅助功能授权…") {
-                if !PermissionManager.requestAccessibilityPermission() { PermissionManager.openAccessibilitySettings() }
-            }
-            Toggle("登录时自动启动", isOn: Binding(get: { login.enabled }, set: login.set))
-                .onAppear { login.refresh() }
-            if let message = login.message { Text(message) }
-            ForEach(coordinator.preferences.hoverExcludedBundleIDs, id: \.self) { id in
-                HStack { Text(id); Spacer(); Button("移除") { values.hoverExcludedBundleIDs.wrappedValue.removeAll { $0 == id } } }
-            }
-            HStack {
-                TextField("忽略应用的 Bundle ID", text: $bundleID)
-                Button("添加") {
-                    let id = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !id.isEmpty && !coordinator.preferences.excludes(id) { values.hoverExcludedBundleIDs.wrappedValue.append(id) }
-                    bundleID = ""
+            Section("悬停查词") {
+                Toggle("悬停翻译英文单词", isOn: values.hoverEnabled)
+                Picker("悬停取词方式", selection: values.hoverCaptureMode) {
+                    Text("辅助功能优先，OCR 回退").tag(HoverCaptureMode.hybrid)
+                    Text("仅辅助功能").tag(HoverCaptureMode.accessibilityOnly)
+                    Text("仅屏幕 OCR").tag(HoverCaptureMode.ocrOnly)
+                }
+                ForEach(coordinator.preferences.hoverExcludedBundleIDs, id: \.self) { id in
+                    HStack { Text(id); Spacer(); Button("移除") { values.hoverExcludedBundleIDs.wrappedValue.removeAll { $0 == id } } }
+                }
+                HStack {
+                    TextField("忽略应用的 Bundle ID", text: $bundleID)
+                    Button("添加") {
+                        let id = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !id.isEmpty && !coordinator.preferences.excludes(id) { values.hoverExcludedBundleIDs.wrappedValue.append(id) }
+                        bundleID = ""
+                    }
+                }
+                Toggle("优先使用系统英汉词典", isOn: values.hoverUseDictionary)
+                Toggle("仅按住 ⌥ 时悬停翻译", isOn: values.hoverRequireOptionKey)
+                Slider(value: values.hoverDelay, in: 0.1...0.6, step: 0.01) {
+                    Text("悬停延迟 \(coordinator.preferences.hoverDelay, specifier: "%.2f") 秒")
                 }
             }
-            Toggle("优先使用系统英汉词典", isOn: values.hoverUseDictionary)
-            Toggle("仅按住 ⌥ 时悬停翻译", isOn: values.hoverRequireOptionKey)
-            Slider(value: values.hoverDelay, in: 0.1...0.6, step: 0.01) {
-                Text("悬停延迟 \(coordinator.preferences.hoverDelay, specifier: "%.2f") 秒")
+            Section("区域翻译") {
+                Picker("目标语言", selection: values.target) {
+                    Text("简体中文").tag("zh-Hans")
+                    Text("繁體中文").tag("zh-Hant")
+                    Text("English").tag("en")
+                    Text("日本語").tag("ja")
+                    Text("한국어").tag("ko")
+                }
+                Slider(value: values.interval, in: 0.3...2, step: 0.1) {
+                    Text("刷新间隔 \(coordinator.preferences.interval, specifier: "%.1f") 秒")
+                }
+                Picker("显示模式", selection: values.mode) {
+                    Text("覆盖原文").tag(DisplayMode.overlay)
+                    Text("选区旁卡片").tag(DisplayMode.panel)
+                }
             }
-            Picker("目标语言", selection: values.target) {
-                Text("简体中文").tag("zh-Hans")
-                Text("繁體中文").tag("zh-Hant")
-                Text("English").tag("en")
-                Text("日本語").tag("ja")
-                Text("한국어").tag("ko")
+            Section("外观") {
+                Slider(value: values.fontSize, in: 11...28, step: 1) { Text("字号 \(Int(coordinator.preferences.fontSize)) pt") }
+                Slider(value: values.opacity, in: 0.3...0.95, step: 0.01) { Text("背景不透明度 \(Int((coordinator.preferences.opacity * 100).rounded()))%") }
             }
-            Slider(value: values.interval, in: 0.3...2, step: 0.1) {
-                Text("刷新间隔 \(coordinator.preferences.interval, specifier: "%.1f") 秒")
+            Section("通用与权限") {
+                Button("辅助功能授权…") {
+                    if !PermissionManager.requestAccessibilityPermission() { PermissionManager.openAccessibilitySettings() }
+                }
+                Toggle("登录时自动启动", isOn: Binding(get: { login.enabled }, set: login.set))
+                    .onAppear { login.refresh() }
+                if let message = login.message { Text(message) }
             }
-            Picker("显示模式", selection: values.mode) {
-                Text("覆盖原文").tag(DisplayMode.overlay)
-                Text("选区旁卡片").tag(DisplayMode.panel)
-            }
-            Slider(value: values.fontSize, in: 11...28, step: 1) { Text("字号 \(Int(coordinator.preferences.fontSize)) pt") }
-            Slider(value: values.opacity, in: 0.3...0.95, step: 0.01) { Text("背景不透明度 \(Int((coordinator.preferences.opacity * 100).rounded()))%") }
         }
-        .padding(20).frame(width: 380)
+        .formStyle(.grouped)
     }
 }
 
@@ -68,6 +76,7 @@ private struct EngineSettings: View {
     @State private var endpoint = ""
     @State private var model = ""
     @State private var key = ""
+    @State private var testing = false
     @State private var message = ""
     private var values: Binding<AppSettings> { Binding(get: { coordinator.preferences }, set: coordinator.apply) }
     var body: some View {
@@ -75,6 +84,13 @@ private struct EngineSettings: View {
             Picker("翻译引擎", selection: values.useLLM) {
                 Text("Apple 本地翻译").tag(false)
                 Text("OpenAI 兼容 / Ollama").tag(true)
+            }
+            LabeledContent("服务预设") {
+                Menu("选择预设") {
+                    Button("Ollama 本地") { preset("http://localhost:11434/v1", "qwen2.5:7b") }
+                    Button("OpenAI") { preset("https://api.openai.com/v1", "gpt-4o-mini") }
+                    Button("DeepSeek") { preset("https://api.deepseek.com", "deepseek-flash") }
+                }
             }
             TextField("Base URL", text: $endpoint)
             TextField("模型", text: $model)
@@ -98,16 +114,37 @@ private struct EngineSettings: View {
                     catch { message = error.localizedDescription }
                 }
             }
-            Text(message)
+            Button(testing ? "正在测试…" : "测试连接") {
+                testing = true
+                let client = LLMTranslator(baseURL: endpoint, model: model, apiKey: key.isEmpty ? nil : key)
+                Task {
+                    let start = ContinuousClock.now
+                    defer { testing = false }
+                    do {
+                        let result = try await client.translate(["hello"], from: .init(identifier: "en"), to: .init(identifier: "zh-Hans"))
+                        let elapsed = start.duration(to: .now).components
+                        let ms = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+                        message = "连接成功 · \(result[0]) · \(ms) ms"
+                    } catch { message = "连接失败 · " + error.localizedDescription }
+                }
+            }.disabled(testing || model.isEmpty || endpoint.isEmpty)
+            if !message.isEmpty { Text(message) }
             Picker("字幕音频源语言", selection: values.audioLanguage) {
                 Text("英语").tag("en-US")
                 Text("日语").tag("ja-JP")
                 Text("韩语").tag("ko-KR")
                 Text("简体中文").tag("zh-Hans")
             }
-        }.onAppear {
+        }.formStyle(.grouped).disabled(testing).onAppear {
             endpoint = coordinator.preferences.llmBaseURL
             model = coordinator.preferences.llmModel
         }
+    }
+
+    private func preset(_ address: String, _ name: String) {
+        endpoint = address
+        model = name
+        key = ""
+        message = ""
     }
 }

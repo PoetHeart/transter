@@ -88,3 +88,34 @@ import Testing
         #expect(host.sizeThatFits(in: proposal) == short)
     }
 }
+
+@MainActor
+@Test func styledTooltipMeasuresTheDisplayedFontAndGloss() {
+    func layout(size: CGFloat) -> TooltipLayout {
+        var style = OverlayStyle()
+        style.fontSize = size
+        let text = HoverTooltipPanel.attributedText(word: "word", translation: "/wɜːd/ 中文释义", style: style)
+        for index in [0, 6, text.length - 1] {
+            #expect((text.attribute(.font, at: index, effectiveRange: nil) as? NSFont)?.pointSize == size)
+        }
+        #expect(text.attribute(.foregroundColor, at: 6, effectiveRange: nil) as? NSColor == .lightGray)
+        #expect(text.attribute(.foregroundColor, at: text.length - 1, effectiveRange: nil) as? NSColor == .white)
+        return TooltipLayout(text: text, word: .zero, screen: CGRect(x: 0, y: 0, width: 220, height: 400))
+    }
+    let small = layout(size: 11)
+    let large = layout(size: 28)
+    #expect(large.labelFrame.height > small.labelFrame.height * 2)
+    #expect(large.labelFrame.width > small.labelFrame.width)
+}
+
+@MainActor
+@Test func anyActiveTranslationLightsMenuIcon() {
+    for hover in [false, true] {
+        for region in [false, true] {
+            for subtitles in [false, true] {
+                #expect(StatusBarController.iconAlpha(hover: hover, region: region, subtitles: subtitles)
+                        == ([hover, region, subtitles].contains(true) ? 1 : 0.45))
+            }
+        }
+    }
+}

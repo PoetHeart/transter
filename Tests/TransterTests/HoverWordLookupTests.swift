@@ -150,3 +150,22 @@ private actor BlankCapture: ScreenCapturing {
         #expect(await capture.calls == expectedCaptures)
     }
 }
+
+@Test func dictionaryToggleKeepsMachineTranslationCacheIndependent() async throws {
+    struct Dictionary: DictionaryLookingUp {
+        func lookup(_ word: String) -> String? { word == "example" ? "词典释义" : nil }
+    }
+    let cache = TranslationCache(storageURL: nil)
+    let translator = WordTranslator()
+    let engine = HoverWordEngine(capture: BlankCapture(), ocr: WordOCR(), translator: translator,
+                                 cache: cache, dictionary: Dictionary(), axReader: MockAX(hit: true))
+    let rect = CGRect(x: 0, y: 0, width: 100, height: 60)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
+    for (enabled, calls) in [(true, 0), (false, 1), (true, 1), (false, 1)] {
+        let result = try await engine.lookup(region: region, cursorInRegion: CGPoint(x: 20, y: 20),
+                                             excluding: [], target: "zh-Hans", useDictionary: enabled)
+        #expect(result?.translation == (enabled ? "词典释义" : "示范 例子"))
+        #expect(await translator.calls == calls)
+        #expect(await cache.get("example", target: "mock/zh-Hans") == (calls == 0 ? nil : "示范 例子"))
+    }
+}

@@ -7,10 +7,16 @@ final class HoverTooltipPanel {
     var windowID: CGWindowID { CGWindowID(panel.windowNumber) }
 
     private let label = NSTextField(wrappingLabelWithString: "")
+    private var displayed: (HoverWordResult, CGRect)?
+    var style = OverlayStyle() {
+        didSet {
+            if style != oldValue, let (result, screen) = displayed { show(result, in: screen) }
+        }
+    }
+
     init() {
         let view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.84).cgColor
         label.maximumNumberOfLines = TooltipLayout.maximumLines
         label.lineBreakMode = .byWordWrapping
         view.layer?.cornerRadius = 10
@@ -27,9 +33,9 @@ final class HoverTooltipPanel {
     }
 
     func show(_ result: HoverWordResult, in screen: CGRect) {
-        let font = NSFont.systemFont(ofSize: 13)
-        let text = NSAttributedString(string: result.word + "  " + result.translation,
-                                      attributes: [.font: font, .foregroundColor: NSColor.white])
+        displayed = (result, screen)
+        panel.contentView?.layer?.backgroundColor = NSColor.black.withAlphaComponent(style.opacity).cgColor
+        let text = Self.attributedText(word: result.word, translation: result.translation, style: style)
         label.attributedStringValue = text
         let layout = TooltipLayout(text: text, word: result.wordScreenRect, screen: screen)
         label.preferredMaxLayoutWidth = layout.labelFrame.width
@@ -38,5 +44,23 @@ final class HoverTooltipPanel {
         panel.orderFrontRegardless()
     }
 
-    func hide() { panel.orderOut(nil) }
+    static func attributedText(word: String, translation: String, style: OverlayStyle) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: word + "  ", attributes: [
+            .font: NSFont.systemFont(ofSize: style.fontSize, weight: .medium),
+            .foregroundColor: NSColor(calibratedRed: 0.84, green: 0.9, blue: 1, alpha: 1)
+        ])
+        let gloss = NSMutableAttributedString(string: translation, attributes: [
+            .font: NSFont.systemFont(ofSize: style.fontSize), .foregroundColor: NSColor.white
+        ])
+        if let ipa = translation.range(of: #"^/[^/]+/(?=\s|$)"#, options: .regularExpression) {
+            gloss.addAttribute(.foregroundColor, value: NSColor.lightGray, range: NSRange(ipa, in: translation))
+        }
+        text.append(gloss)
+        return text
+    }
+
+    func hide() {
+        displayed = nil
+        panel.orderOut(nil)
+    }
 }

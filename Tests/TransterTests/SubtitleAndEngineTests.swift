@@ -57,3 +57,19 @@ private actor Echo: Translator {
     #expect(rows.map(\.translation) == ["译two","译three","译hello"])
     #expect(await engine.calls == 3)
 }
+
+@Test func connectionTestUsesDraftKeyAndReportsHTTPStatus() async {
+    let client = LLMTranslator(baseURL: "https://example.invalid/v1", model: "draft", apiKey: "draft-key", keys: Keys()) { request in
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer draft-key")
+        let data = try #require(request.httpBody)
+        let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(body["model"] as? String == "draft")
+        #expect((body["messages"] as? [[String: String]])?.last?["content"] == #"["hello"]"#)
+        let url = try #require(request.url)
+        return (Data(), try #require(HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil)))
+    }
+    do {
+        _ = try await client.translate(["hello"], from: .init(identifier: "en"), to: .init(identifier: "zh-Hans"))
+        Issue.record("Expected HTTP failure")
+    } catch { #expect(error.localizedDescription.contains("401")) }
+}
