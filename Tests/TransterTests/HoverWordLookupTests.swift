@@ -1,3 +1,4 @@
+import AppKit
 import CoreText
 import Foundation
 import Testing
@@ -200,7 +201,7 @@ private actor BlankCapture: ScreenCapturing {
     context.fill(CGRect(origin: .zero, size: size))
     let phrase = "设置 Settings client modern 翻译"
     let line = CTLineCreateWithAttributedString(NSAttributedString(string: phrase, attributes: [
-        NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("PingFangSC-Regular" as CFString, 14, nil)
+        .font: NSFont.systemFont(ofSize: 14)
     ]))
     context.textPosition = CGPoint(x: 12, y: 28)
     CTLineDraw(line, context)
