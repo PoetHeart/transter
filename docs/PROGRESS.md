@@ -15,7 +15,7 @@
 - [x] **Phase 13**: Accessibility (`AXUIElement`) zero-screen-recording hover word lookup + Hybrid / AX-only / OCR-only mode switching
 - [x] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
 - [x] **Phase 15**: Polish & bugfixes (styled hover tooltip, auto permission recheck, subtitle icon state, improved dictionary & cache isolation, grouped settings + LLM connection test, custom `AppIcon.icns`, smart-restart launcher & install script)
-- [ ] **Phase 16**: Recognition accuracy fixes (accurate bilingual OCR with language correction, 2x upscaling for low-DPI crops, confidence & noise filtering, strict-then-edge hit-testing, AX tolerance & space-change cache invalidation)
+- [x] **Phase 16**: Recognition accuracy fixes (accurate bilingual OCR with language correction, 2x upscaling for low-DPI crops, confidence & noise filtering, strict-then-edge hit-testing, AX tolerance & space-change cache invalidation)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
@@ -83,6 +83,14 @@
 - 打包脚本从缺失图标的状态生成双语叠卡图标。包内 AppIcon.icns 非空（834,288 字节）且与源文件一致，Info.plist 的 CFBundleIconFile 为 AppIcon。可执行文件、plutil -lint、codesign --verify --deep --strict 全部通过。本机缺少 Transter Dev，脚本按约定输出提示并使用 ad-hoc 签名。
 - 全部 Shell 脚本和双击启动器通过 bash -n。模拟进程验证了预先构建新版后重启旧进程、复用较新进程两种情况。安装脚本仅做语法检查，未执行安装。
 
+### 阶段 16 · 2026-12-07
+
+- 悬停词级 OCR 使用精确识别、语言纠错和中英自动检测。低于 1.8 像素/点的截图高质量重采样至 2 像素/点，词框仍以原选区的点为单位。最低置信度为 0.45，双字母词要求 0.65，并排除重复字母噪音。
+- 本机 Vision 在 14 pt、1× 混排样本上以英文优先识别时曾将“翻译”读成 `liF`。当主请求返回相互冲突的候选时，以中文优先复核，仅对位置充分重合且识别出汉字的行采用复核结果。真实 Vision 测试按 Core Text 排版位置独立核验三个英文词和两个中文位置。
+- 当前截图与缓存共用命中逻辑。优先选择包含光标的最小词框，空隙处在 3 pt 容差内按边界距离选择。悬停提示移出词框即重新判定。AX 字符范围允许 2 pt 容差。空间缓存有效期缩至 0.9 秒，切换 Space、应用失活和左键拖拽均取消悬停并使缓存失效。
+- 使用完整 Xcode 工具链完成 Debug 构建和全量 44 项测试，零编译警告、零错误。覆盖相邻长短词及空隙命中、置信度边界、低分辨率混排、缓存到期与主动失效，原有空白预检及大小写缓存测试通过。
+- Release 构建无编译警告。`./scripts/build_app.sh` 成功，包内可执行文件与图标已核验，`plutil -lint` 和 `codesign --verify --deep --strict` 通过。本机缺少 Transter Dev 证书，打包脚本按项目约定输出临时签名警告并使用 ad-hoc 签名。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -106,3 +114,5 @@
 - [ ] 阶段 14：使用实际 Ollama 或兼容端点验证钥匙串保存与翻译；在 macOS 26+ 与 macOS 15 分别授权、播放系统音频，验证语音模型下载、双语字幕、跨 Space、连续启停和其他应用焦点。
 
 - [ ] 阶段 15：在系统设置勾选辅助功能后切回桌面，核对自动恢复悬停。调大字号并改变透明度，检查跨屏换行；仅开启字幕时检查菜单图标。使用实际服务测试预设与连接反馈，在 Finder 查看应用图标、双击启动器验证旧进程退出。
+
+- [ ] 阶段 16：在 1× 外接屏上悬停中英混排小字及相邻长短词，核对词框边缘与 AX 取词；在同一光标位置切换 Space、切窗及拖拽，确认旧释义及时消失。

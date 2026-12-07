@@ -69,7 +69,7 @@ private struct HoverCapture: ScreenCapturing {
 }
 
 private struct WordOCR: WordRecognizing {
-    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, fast: Bool) -> [RecognizedWord] { [example] }
+    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) -> [RecognizedWord] { [example] }
 }
 
 private actor WordTranslator: Translator {
@@ -167,5 +167,53 @@ private actor BlankCapture: ScreenCapturing {
         #expect(result?.translation == (enabled ? "词典释义" : "示范 例子"))
         #expect(await translator.calls == calls)
         #expect(await cache.get("example", target: "mock/zh-Hans") == (calls == 0 ? nil : "示范 例子"))
+    }
+}
+
+@Test func adjacentShortWordCannotStealLongWord() {
+    let short = RecognizedWord(text: "to", rectInRegion: CGRect(x: 10, y: 12, width: 9, height: 14), confidence: 1)
+    let long = RecognizedWord(text: "architecture", rectInRegion: CGRect(x: 21, y: 12, width: 80, height: 14), confidence: 1)
+    for words in [[short, long], [long, short]] {
+        #expect(HoverWordHitTester.hit(CGPoint(x: 21.1, y: 18), in: words) == long)
+        #expect(HoverWordHitTester.hit(CGPoint(x: 20.5, y: 18), in: words) == long)
+        #expect(HoverWordHitTester.hit(CGPoint(x: 19.5, y: 18), in: words) == short)
+        #expect(HoverWordHitTester.hit(CGPoint(x: 25, y: 8), in: words) == nil)
+    }
+}
+
+@Test func filtersHoverNoiseAndAppliesConfidenceThresholds() {
+    for noise: Substring in ["ll", "ii", "II", "lL"] {
+        #expect(!TextRecognizer.acceptsWord(noise, confidence: 1))
+    }
+    #expect(!TextRecognizer.acceptsWord("client", confidence: 0.449))
+    #expect(TextRecognizer.acceptsWord("client", confidence: 0.45))
+    #expect(!TextRecognizer.acceptsWord("to", confidence: 0.649))
+    #expect(TextRecognizer.acceptsWord("to", confidence: 0.65))
+}
+
+@Test func visionHitsSmallBilingualTextAtOnePixelPerPoint() async throws {
+    let size = CGSize(width: 280, height: 68)
+    let context = try #require(CGContext(data: nil, width: 280, height: 68, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    context.setFillColor(gray: 1, alpha: 1)
+    context.fill(CGRect(origin: .zero, size: size))
+    let phrase = "设置 Settings client modern 翻译"
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: phrase, attributes: [
+        NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("PingFangSC-Regular" as CFString, 14, nil)
+    ]))
+    context.textPosition = CGPoint(x: 12, y: 28)
+    CTLineDraw(line, context)
+    let image = try #require(context.makeImage())
+    let scaled = TextRecognizer.hoverImage(image, regionSize: size)
+    #expect(scaled.width == 560 && scaled.height == 136)
+    #expect(TextRecognizer.hoverImage(scaled, regionSize: size) === scaled)
+    let words = try await TextRecognizer().recognizeWords(SendableCGImage(image), regionSize: size)
+    #expect(words.map(\.text).sorted() == ["Settings", "client", "modern"])
+    for token in phrase.components(separatedBy: " ") {
+        let range = (phrase as NSString).range(of: token)
+        let start = CTLineGetOffsetForStringIndex(line, range.location, nil)
+        let end = CTLineGetOffsetForStringIndex(line, NSMaxRange(range), nil)
+        let cursor = CGPoint(x: 12 + (start + end) / 2, y: size.height - 28 - 5)
+        #expect(HoverWordHitTester.hit(cursor, in: words)?.text == (token == "设置" || token == "翻译" ? nil : token))
     }
 }

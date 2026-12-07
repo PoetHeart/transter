@@ -10,7 +10,7 @@ final class HoverMonitor {
     private var pending: DispatchWorkItem?
     private var scheduledAt: CGPoint?
     private var lookupTask: Task<Void, Never>?
-    private var activation: NSObjectProtocol?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var invalidate: (() -> Void)?
     private var displayedWord: CGRect?
 
@@ -19,8 +19,8 @@ final class HoverMonitor {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         globalMonitor = nil
         localMonitor = nil
-        if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
-        activation = nil
+        for (center, token) in observers { center.removeObserver(token) }
+        observers.removeAll()
         invalidate?()
         invalidate = nil
         dismiss()
@@ -42,15 +42,20 @@ final class HoverMonitor {
 
     func start(settings: AppSettings, invalidate: @escaping @MainActor () -> Void, lookup: @escaping Lookup, failure: @escaping @MainActor (Error) -> Void) {
         self.invalidate = invalidate
-        activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
-                                                                       object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.dismiss()
-                self?.invalidate?()
+        let workspace = NSWorkspace.shared.notificationCenter
+        for (center, name) in [(workspace, NSWorkspace.didActivateApplicationNotification),
+                               (workspace, NSWorkspace.activeSpaceDidChangeNotification),
+                               (NotificationCenter.default, NSApplication.didResignActiveNotification)] {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.dismiss()
+                    self?.invalidate?()
+                }
             }
+            observers.append((center, token))
         }
         var optionPressed = NSEvent.modifierFlags.contains(.option)
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .flagsChanged]
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .otherMouseDown, .scrollWheel, .flagsChanged]
         let handle: @MainActor (NSEvent) -> Void = { [weak self] event in
             if event.type == .flagsChanged {
                 let pressed = event.modifierFlags.contains(.option)
@@ -77,7 +82,7 @@ final class HoverMonitor {
             dismiss()
             return
         }
-        if displayedWord?.insetBy(dx: -8, dy: -8).contains(cursor) == true { return }
+        if displayedWord?.contains(cursor) == true { return }
         if let scheduledAt, hypot(cursor.x - scheduledAt.x, cursor.y - scheduledAt.y) < 3 { return }
         dismiss()
         scheduledAt = cursor

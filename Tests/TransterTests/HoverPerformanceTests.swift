@@ -31,18 +31,16 @@ private actor Capture: ScreenCapturing {
 }
 
 private actor OCR: WordRecognizing {
-    let fastMiss: Bool
     let words: [RecognizedWord]
-    var calls: [Bool] = []
-    init(_ strings: [String], fastMiss: Bool) {
-        self.fastMiss = fastMiss
+    var calls = 0
+    init(_ strings: [String]) {
         words = strings.enumerated().map { i, text in
             RecognizedWord(text: text, rectInRegion: CGRect(x: 24 + i * 36, y: 15, width: 32, height: 16), confidence: 1)
         }
     }
-    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, fast: Bool) -> [RecognizedWord] {
-        calls.append(fast)
-        return fast && fastMiss ? [] : words
+    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) -> [RecognizedWord] {
+        calls += 1
+        return words
     }
 }
 
@@ -60,9 +58,9 @@ private struct Lookup {
     let ocr: OCR
     let translator = TranslatorSpy()
     let engine: HoverWordEngine
-    init(words: [String] = ["Hello", "World"], fastMiss: Bool = false, text: Bool = true) throws {
+    init(words: [String] = ["Hello", "World"], text: Bool = true) throws {
         capture = Capture(try image(text: text))
-        ocr = OCR(words, fastMiss: fastMiss)
+        ocr = OCR(words)
         engine = HoverWordEngine(capture: capture, ocr: ocr, translator: translator, cache: TranslationCache(storageURL: nil))
     }
 
@@ -81,10 +79,10 @@ private struct Lookup {
     #expect(!HoverImagePrecheck.hasContrast(text.cgImage, regionSize: size, cursor: CGPoint(x: 275, y: 64)))
 }
 
-@Test func blankSkipsBothRecognitionPasses() async throws {
+@Test func blankSkipsRecognition() async throws {
     let lookup = try Lookup(text: false)
     #expect(try await lookup.at() == nil)
-    #expect(await lookup.ocr.calls.isEmpty)
+    #expect(await lookup.ocr.calls == 0)
     #expect(await lookup.translator.calls.isEmpty)
 }
 
@@ -93,17 +91,17 @@ private struct Lookup {
     #expect(try await lookup.at() == "Hello")
     #expect(try await lookup.at(offset: 36, shift: 36) == "World")
     #expect(await lookup.capture.count == 1)
-    #expect(await lookup.ocr.calls == [true])
+    #expect(await lookup.ocr.calls == 1)
     await lookup.engine.invalidateSpatialCache()
     #expect(try await lookup.at() == "Hello")
     #expect(await lookup.capture.count == 2)
-    #expect(await lookup.ocr.calls == [true, true])
+    #expect(await lookup.ocr.calls == 2)
 }
 
-@Test func accuratePassOnlyOnFastMiss() async throws {
-    let lookup = try Lookup(fastMiss: true)
-    #expect(try await lookup.at() == "Hello")
-    #expect(await lookup.ocr.calls == [true, false])
+@Test func recognitionMissDoesNotRepeatOCR() async throws {
+    let lookup = try Lookup(words: [])
+    #expect(try await lookup.at() == nil)
+    #expect(await lookup.ocr.calls == 1)
     #expect(await lookup.capture.count == 1)
 }
 
@@ -116,4 +114,13 @@ private struct Lookup {
         #expect(try await lookup.at(offset: CGFloat(i * 36)) == word)
     }
     #expect(await lookup.translator.calls == ["Example", "API", "api"])
+}
+
+@Test func spatialCacheExpiresAfterNineTenthsOfASecond() async throws {
+    let lookup = try Lookup()
+    #expect(try await lookup.at() == "Hello")
+    try await Task.sleep(for: .milliseconds(950))
+    #expect(try await lookup.at() == "Hello")
+    #expect(await lookup.capture.count == 2)
+    #expect(await lookup.ocr.calls == 2)
 }

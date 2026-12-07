@@ -8,7 +8,7 @@ public struct RecognizedWord: Equatable, Sendable {
 }
 
 public protocol WordRecognizing: Sendable {
-    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, fast: Bool) async throws -> [RecognizedWord]
+    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) async throws -> [RecognizedWord]
 }
 
 public enum EnglishWordExtractor {
@@ -40,13 +40,21 @@ public enum HoverWordHitTester {
     }
 
     fileprivate static func hit<Word>(_ cursor: CGPoint, in words: [Word], rect: KeyPath<Word, CGRect>) -> Word? {
-        words.lazy.filter { $0[keyPath: rect].insetBy(dx: -4, dy: -4).contains(cursor) }.min {
+        if let exact = words.lazy.filter({ $0[keyPath: rect].contains(cursor) }).min(by: {
+            let a = $0[keyPath: rect], b = $1[keyPath: rect]
+            return a.width * a.height < b.width * b.height
+        }) {
+            return exact
+        }
+        return words.lazy.filter { $0[keyPath: rect].insetBy(dx: -3, dy: -3).contains(cursor) }.min {
             distance(to: $0[keyPath: rect], from: cursor) < distance(to: $1[keyPath: rect], from: cursor)
         }
     }
 
     private static func distance(to rect: CGRect, from point: CGPoint) -> CGFloat {
-        hypot(rect.midX - point.x, rect.midY - point.y)
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return hypot(dx, dy)
     }
 }
 
@@ -112,11 +120,7 @@ public actor HoverWordEngine {
             try Task.checkCancellation()
             let size = region.appKitRect.size
             guard HoverImagePrecheck.hasContrast(image.cgImage, regionSize: size, cursor: cursorInRegion) else { return nil }
-            var words = try await ocr.recognizeWords(image, regionSize: size, fast: true)
-            try Task.checkCancellation()
-            if HoverWordHitTester.hit(cursorInRegion, in: words) == nil {
-                words = try await ocr.recognizeWords(image, regionSize: size, fast: false)
-            }
+            let words = try await ocr.recognizeWords(image, regionSize: size)
             try Task.checkCancellation()
             guard revision == generation else { return nil }
             // Convert local top-left boxes to global bottom-left points once per OCR pass.
@@ -126,7 +130,7 @@ public actor HoverWordEngine {
                                   width: r.width, height: r.height)
                 return ScreenWord(text: item.text, bounds: rect)
             }
-            spatial = (region.displayID, .now.advanced(by: .seconds(1.5)), globalWords)
+            spatial = (region.displayID, .now.advanced(by: .milliseconds(900)), globalWords)
             guard let hit = HoverWordHitTester.hit(cursor, in: globalWords, rect: \.bounds) else { return nil }
             word = hit
         }
