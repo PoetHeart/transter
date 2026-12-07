@@ -14,18 +14,9 @@ echo "==> Running unit tests..."
 swift test
 
 echo "==> Building Release Transter.app (v${version})..."
-./scripts/build_app.sh
+TRANSTER_RELEASE_VERSION="$version" ./scripts/build_app.sh
 
 app="build/Transter.app"
-plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
-
-identity="-"
-if security find-identity -v -p codesigning | grep -q '"Transter Dev"'; then
-  identity="Transter Dev"
-fi
-codesign --force --deep --sign "$identity" --entitlements Resources/Transter.entitlements "$app"
-touch "$app"
-
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 codesign --verify --deep --strict "$app"
 

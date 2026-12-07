@@ -106,12 +106,13 @@ macOS 的屏幕录制与辅助功能授权绑定应用代码签名。默认临�
 
 1. 打开 **钥匙串访问（Keychain Access）** → 选中「登录」钥匙串 → 菜单栏选择 **证书助理 → 创建证书…**。
 2. 名称填写 **`Transter Dev`**，身份类型选「自签名根证书」，证书类型选「**代码签名**」并创建（如提示未受信任，双击证书在「信任」中将代码签名设为「始终信任」）。
-3. 重新打包后脚本会自动识别并使用 `Transter Dev` 签名：
+3. 运行 `security find-identity -v -p codesigning`，复制这张证书的 40 位指纹，在项目目录执行以下命令（替换引号中的占位文字）：
    ```bash
-   security find-identity -v -p codesigning
+   git config --local transter.signingIdentity "证书指纹"
    ./scripts/build_app.sh
    codesign --verify --deep --strict build/Transter.app
    ```
+   日常构建和 Release 打包都会使用固定的指纹。证书失效或私钥不可用时构建会报错。首次从临时签名切换过来，需要为新版重新授权一次。保留证书、私钥和应用标识，以便后续版本沿用同一身份。
 
 </details>
 
