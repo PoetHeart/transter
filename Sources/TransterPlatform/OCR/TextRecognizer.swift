@@ -25,7 +25,7 @@ extension TextRecognizer: WordRecognizing {
         request.recognitionLanguages = ["zh-Hans", "en-US"]
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = true
+        request.automaticallyDetectsLanguage = false
         try handler.perform([request])
         let primary = request.results ?? []
         var words: [RecognizedWord] = []
