@@ -8,7 +8,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     private let overlay: any OverlayPresenting
     private let hotkey = GlobalHotkeyManager()
     private let languages = LanguagePackDownloadWindow()
-    private let cache = TranslationCache()
+    let cache = TranslationCache()
     private lazy var apple = AppleTranslator { [languages] texts, source, target in
         try await languages.perform(source: source, target: target, texts: texts)
     }
@@ -38,6 +38,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     private lazy var hoverEngine = makeHoverEngine()
     private let subtitles = AudioSubtitleSession()
     @objc func toggleSubtitles() {
+        guard !sleepState.isSuspended else { return }
         if subtitles.active { subtitles.stop() }
         else if PermissionManager.ensurePermission() { startSubtitles() }
         refreshStatus()
@@ -52,16 +53,83 @@ final class AppCoordinator: NSObject, ObservableObject {
     }
     private var excludedWindows: Set<CGWindowID> { [overlay.windowID, hover.tooltip.windowID, subtitles.panel.windowID] }
     @Published private(set) var preferences = AppSettings.load()
+    private var sleepState = SleepSuspendState()
+    private var recentTranslation = RecentTranslation()
+    private func remember(_ text: String) {
+        recentTranslation.record(text)
+    }
+    @objc func copyRecentTranslation() {
+        status.showCopyFeedback(recentTranslation.copy(to: .general))
+    }
+
     private var settingsWindow: NSWindow?
 
     init(overlay: any OverlayPresenting = OverlayPanel()) {
         self.overlay = overlay
         super.init()
+        observePower()
+        hover.onTranslation = { [weak self] in self?.remember($0) }
+        subtitles.onTranslation = hover.onTranslation
         configureHover()
-        if !hotkey.register(region: { [weak self] in self?.toggle() }, hover: { [weak self] in self?.toggleHover() }) {
+        if !hotkey.register(region: { [weak self] in self?.toggle() }, hover: { [weak self] in self?.toggleHover() },
+                            copy: { [weak self] in self?.copyRecentTranslation() }) {
             status.message("部分快捷键注册失败，请使用菜单。")
         }
     }
+    private func observePower() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.addObserver(self, selector: #selector(workspaceChanged), name: name, object: nil)
+        }
+        let distributed = DistributedNotificationCenter.default()
+        for name in ["com.apple.screenIsLocked", "com.apple.screenIsUnlocked"] {
+            distributed.addObserver(self, selector: #selector(workspaceChanged), name: Notification.Name(name), object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(powerChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
+    }
+
+    @objc nonisolated private func workspaceChanged(_ notification: Notification) {
+        let name = notification.name
+        DispatchQueue.main.async { self.handleWorkspaceChange(name) }
+    }
+
+    private func handleWorkspaceChange(_ name: Notification.Name) {
+        switch name {
+        case NSWorkspace.screensDidSleepNotification: suspend(.display)
+        case NSWorkspace.willSleepNotification: suspend(.system)
+        case NSWorkspace.sessionDidResignActiveNotification: suspend(.session)
+        case NSWorkspace.screensDidWakeNotification: resume(.display)
+        case NSWorkspace.didWakeNotification: resume(.system)
+        case NSWorkspace.sessionDidBecomeActiveNotification: resume(.session)
+        case Notification.Name("com.apple.screenIsLocked"): suspend(.lock)
+        case Notification.Name("com.apple.screenIsUnlocked"): resume(.lock)
+        default: break
+        }
+    }
+
+    private func suspend(_ reason: SleepSuspendState.Reason) {
+        guard sleepState.suspend(reason, activity: .init(region: region, subtitles: subtitles.active)) else { return }
+        stop()
+        subtitles.stop()
+        configureHover()
+    }
+
+    private func resume(_ reason: SleepSuspendState.Reason) {
+        guard let activity = sleepState.resume(reason) else { return }
+        configureHover()
+        if let region = activity.region { start(region) }
+        if activity.subtitles { startSubtitles() }
+        refreshStatus()
+    }
+
+    @objc nonisolated private func powerChanged() {
+        Task { @MainActor in
+            if let region { start(region) }
+        }
+    }
+
     func flushCache() async {
         do { try await cache.flush() } catch { NSLog("Transter 缓存保存失败：%@", error.localizedDescription) }
     }
@@ -69,6 +137,7 @@ final class AppCoordinator: NSObject, ObservableObject {
         if selecting || region != nil { stop() } else { selectRegion() }
     }
     @objc func selectRegion() {
+        guard !sleepState.isSuspended else { return }
         stop()
         guard PermissionManager.ensurePermission() else { return }
         selecting = true
@@ -88,13 +157,15 @@ final class AppCoordinator: NSObject, ObservableObject {
         let capture = RegionStreamCapture(screenshots: capturer)
         let pipeline = LiveRegionPipeline(capture: capture, ocr: TextRecognizer(), translator: selectedTranslator(apple),
                                           language: LanguageDetector(), cache: cache)
+        let interval = PowerPolicy.effectiveInterval(base: preferences.interval, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         worker = Task {
             let excluded = excludedWindows
             await withTaskCancellationHandler {
-                await capture.start(region: region, excluding: excluded, interval: preferences.interval)
-                await pipeline.run(region: region, excluding: excluded, target: preferences.target, interval: preferences.interval) { [weak self] result in
+                await capture.start(region: region, excluding: excluded, interval: interval)
+                await pipeline.run(region: region, excluding: excluded, target: preferences.target, interval: interval) { [weak self] result in
                     guard let self, token == session else { return }
                     blocks = result
+                    remember(result.map(\.translatedText).joined(separator: "\n"))
                     status.message(nil)
                     overlay.show(result, region: region, style: preferences.style)
                 } failure: { [weak self] error in
@@ -171,14 +242,14 @@ final class AppCoordinator: NSObject, ObservableObject {
 
     func recheckHoverPermission() {
         let permitted = hoverPermitted
-        let shouldMonitor = preferences.hoverEnabled && permitted && !selecting && preferences.target != "en"
+        let shouldMonitor = !sleepState.isSuspended && preferences.hoverEnabled && permitted && !selecting && preferences.target != "en"
         if shouldMonitor != hover.isMonitoring { configureHover() }
         else { refreshStatus(permitted: permitted) }
         updatePermissionPoll()
     }
 
     private func updatePermissionPoll() {
-        guard preferences.hoverEnabled, preferences.hoverCaptureMode != .ocrOnly,
+        guard !sleepState.isSuspended, preferences.hoverEnabled, preferences.hoverCaptureMode != .ocrOnly,
               !PermissionManager.hasAccessibilityPermission() else {
             permissionPoll?.cancel()
             permissionPoll = nil
@@ -204,15 +275,15 @@ final class AppCoordinator: NSObject, ObservableObject {
         hoverDownload.cancel()
         let permitted = hoverPermitted
         defer { refreshStatus(permitted: permitted) }
-        guard preferences.hoverEnabled, permitted, !selecting, preferences.target != "en" else { return }
+        guard !sleepState.isSuspended, preferences.hoverEnabled, permitted, !selecting, preferences.target != "en" else { return }
         hover.start(settings: preferences, invalidate: { [hoverEngine] in
             Task { await hoverEngine.invalidateSpatialCache() }
-        }) { [weak self] region, point in
+        }) { [weak self] region, point, granularity in
             guard let self else { return nil }
             return try await hoverEngine.lookup(region: region, cursorInRegion: point, excluding: excludedWindows,
                                                 target: preferences.target, useDictionary: preferences.hoverUseDictionary,
                                                 mode: preferences.hoverCaptureMode == .hybrid && !PermissionManager.hasScreenRecordingPermission()
-                                                    ? .accessibilityOnly : preferences.hoverCaptureMode)
+                                                    ? .accessibilityOnly : preferences.hoverCaptureMode, granularity: granularity)
         } failure: { [weak self] error in self?.hoverFailed(error) }
     }
 

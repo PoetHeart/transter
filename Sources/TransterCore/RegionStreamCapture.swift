@@ -7,6 +7,7 @@ final class RegionFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var image: SendableCGImage?
     private var stopped = false
+    private var frameSequence: UInt64 = 0
 
     func latest() -> SendableCGImage? { lock.withLock { stopped ? nil : image } }
 
@@ -26,7 +27,14 @@ final class RegionFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         let frame = CIImage(cvPixelBuffer: buffer)
         let copy = context.createCGImage(frame, from: frame.extent, format: .BGRA8,
                                          colorSpace: frame.colorSpace ?? CGColorSpaceCreateDeviceRGB(), deferred: false)
-        lock.withLock { image = copy.map(SendableCGImage.init) }
+        publish(copy)
+    }
+
+    func publish(_ copy: CGImage?) {
+        lock.withLock {
+            frameSequence += 1
+            image = copy.map { SendableCGImage($0, frameSequence: frameSequence) }
+        }
     }
 }
 

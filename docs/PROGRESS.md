@@ -17,7 +17,7 @@
 - [x] **Phase 15**: Polish & bugfixes (styled hover tooltip, auto permission recheck, subtitle icon state, improved dictionary & cache isolation, grouped settings + LLM connection test, custom `AppIcon.icns`, smart-restart launcher & install script)
 - [x] **Phase 16**: Recognition accuracy fixes (accurate bilingual OCR with language correction, 2x upscaling for low-DPI crops, confidence & noise filtering, strict-then-edge hit-testing, AX tolerance & space-change cache invalidation)
 - [x] **Phase 17**: Refined macOS HIG `AppIcon.icns`, menu bar「权限检测…」window next to Settings, and「制作者：evan wei」footer credit
-- [ ] **Phase 18**: Power saving (sleep suspend, frame-sequence skip, low-fps audio stream, Low Power Mode), fluidity (`O(1)` LRU cache + clear UI, off-main-thread AX, 90ms fade-in), and convenience (`⌘⇧C` quick copy, `⌘`-hover full-line translation)
+- [x] **Phase 18**: Power saving (sleep suspend, frame-sequence skip, low-fps audio stream, Low Power Mode), fluidity (`O(1)` LRU cache + clear UI, off-main-thread AX, 90ms fade-in), and convenience (`⌘⇧C` quick copy, `⌘`-hover full-line translation)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
@@ -100,6 +100,15 @@
 - 完整 Xcode 下 SwiftPM Debug 和 Release 构建无编译警告、无错误。47 项测试全部通过，新增 3 项覆盖三种权限的徽章、各悬停模式的授权组合，以及授权和撤权时的刷新回调。
 - 打包成功，包内图标与源文件逐字节一致，可执行文件、Info.plist 及严格深度签名验证通过。本机缺少 Transter Dev 证书，打包脚本按项目约定输出临时签名警告并使用 ad-hoc 签名。
 
+### 阶段 18 · 2026-12-07
+
+- 区域捕获流为每个完整帧附加序号。未收到新帧时跳过 dHash 和 OCR，处理失败后可在同一帧重试。低电量模式同时调整流与管线间隔。字幕流的视频配置为 0.1 fps、队列深度 1。
+- 息屏、系统休眠、会话失活和锁屏共用挂起状态机。首次挂起保存选区和字幕状态，撤销所有挂起原因后恢复，并按原设置与当前授权重启悬停监听。
+- 5000 条 LRU 通过字典和双向链表完成常数时间的命中提升与淘汰。保留旧 JSON 顺序和结构，设置页可观察条数并清空。AX 跨进程查询在独立并发队列上执行。悬停面板从隐藏态出现时使用 90 ms 淡入。
+- 按住 ⌘ 可在静止光标下切换整行与单词。整行路径支持 AX 视觉行和换行符定位、Vision 行框命中与引擎缓存。⌘⇧C 和菜单操作复制最近显示的悬停、区域或字幕译文。
+- 使用完整 Xcode 执行 Debug 构建和全量测试，56 项通过，零编译警告、零错误。新增 9 项涵盖电量策略、交错挂起与恢复、帧序号及同帧跳过、旧缓存重载和清空、UTF-16 行范围、AX 模拟与真实 Vision 整行翻译、长译文布局和独立剪贴板。
+- Release 打包成功，包内可执行文件与图标、Info.plist 语法和严格深度签名均通过检查。Release 编译无警告。本机缺少 Transter Dev 证书，打包脚本输出项目约定的临时签名警告并使用 ad-hoc 签名。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -127,3 +136,5 @@
 - [ ] 阶段 16：在 1× 外接屏上悬停中英混排小字及相邻长短词，核对词框边缘与 AX 取词；在同一光标位置切换 Space、切窗及拖拽，确认旧释义及时消失。
 
 - [ ] 阶段 17：在 Finder 核对新图标，在菜单和设置两个标签页核对底部署名。在检测窗口逐项申请授权或打开系统设置，切回应用后检查徽章、悬停监听及菜单图标，关闭再打开窗口复核状态。
+
+- [ ] 阶段 18：运行三种翻译后依次锁屏、合盖、唤醒、解锁，检查选区、悬停与字幕恢复。切换低电量模式，在静止与滚动选区测量 CPU 与能耗。跨应用验证 ⌘⇧C、菜单栏反馈、静止光标按放 ⌘ 和浮层淡入。

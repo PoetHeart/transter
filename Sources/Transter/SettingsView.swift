@@ -4,6 +4,7 @@ import TransterCore
 struct SettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
     private var values: Binding<AppSettings> { Binding(get: { coordinator.preferences }, set: coordinator.apply) }
+    @State private var cacheCount = 0
     @State private var bundleID = ""
     @StateObject private var login = LaunchAtLoginManager()
     var body: some View {
@@ -61,6 +62,16 @@ struct SettingsView: View {
             Section("外观") {
                 Slider(value: values.fontSize, in: 11...28, step: 1) { Text("字号 \(Int(coordinator.preferences.fontSize)) pt") }
                 Slider(value: values.opacity, in: 0.3...0.95, step: 0.01) { Text("背景不透明度 \(Int((coordinator.preferences.opacity * 100).rounded()))%") }
+            }
+            Section("翻译缓存") {
+                HStack {
+                    Text("已缓存 \(cacheCount) 条")
+                    Spacer()
+                    Button("清空缓存") { Task { await coordinator.cache.clear() } }
+                        .disabled(cacheCount == 0)
+                }.task {
+                    for await count in await coordinator.cache.counts() { cacheCount = count }
+                }
             }
             Section("通用与权限") {
                 Button("辅助功能授权…") {

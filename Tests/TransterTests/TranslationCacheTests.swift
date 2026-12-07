@@ -49,3 +49,27 @@ import TransterCore
     #expect(DictionaryEntryParser.parse("one noun ① " + long + " ② 一个", word: "one")
             == String(long.prefix(35)) + "…；一个")
 }
+
+@Test func oldCacheOrderSurvivesPromotionReloadAndClear() async throws {
+    let url = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let records = (0..<5000).map { ["key": ["text": String($0), "target": "ja"], "value": "old"] as [String: Any] }
+    try JSONSerialization.data(withJSONObject: records).write(to: url)
+    let cache = TranslationCache(storageURL: url)
+    _ = await cache.get("0", target: "ja")
+    await cache.set("updated", for: "1", target: "ja")
+    try await cache.flush()
+    let restored = TranslationCache(storageURL: url)
+    await restored.set("new", for: "5000", target: "ja")
+    #expect(await restored.get("2", target: "ja") == nil)
+    #expect(await restored.get("0", target: "ja") == "old")
+    #expect(await restored.get("1", target: "ja") == "updated")
+    var counts = await restored.counts().makeAsyncIterator()
+    let count5000 = await counts.next()
+    #expect(count5000 == 5000)
+    await restored.clear()
+    let count0 = await counts.next()
+    #expect(count0 == 0)
+    try await restored.flush()
+    #expect(await TranslationCache(storageURL: url).count == 0)
+}

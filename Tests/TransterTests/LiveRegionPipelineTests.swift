@@ -119,3 +119,20 @@ private actor SuspendedCapture: ScreenCapturing {
     await #expect(throws: CancellationError.self) { try await first.value }
     #expect(await ocr.count == 0)
 }
+
+@Test func repeatedFrameSequenceSkipsEvenHashComparison() async throws {
+    let first = try pattern(reverse: false).cgImage
+    let second = try pattern(reverse: true).cgImage
+    // Different pixels under the same sequence distinguish this shortcut from dHash deduplication.
+    let capture = Capture([SendableCGImage(first, frameSequence: 1), SendableCGImage(second, frameSequence: 1),
+                           SendableCGImage(second, frameSequence: 2)])
+    let ocr = OCR()
+    let pipeline = LiveRegionPipeline(capture: capture, ocr: ocr, translator: StubTranslator(),
+                                      language: LanguageDetector(), cache: TranslationCache(storageURL: nil))
+    let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
+    for expected in [1, 1, 2] {
+        _ = try await pipeline.frame(region: region, excluding: [], target: "zh-Hans")
+        #expect(await ocr.count == expected)
+    }
+}

@@ -38,7 +38,7 @@ private actor OCR: WordRecognizing {
             RecognizedWord(text: text, rectInRegion: CGRect(x: 24 + i * 36, y: 15, width: 32, height: 16), confidence: 1)
         }
     }
-    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) -> [RecognizedWord] {
+    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity) -> [RecognizedWord] {
         calls += 1
         return words
     }

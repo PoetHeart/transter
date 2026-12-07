@@ -69,7 +69,7 @@ private struct HoverCapture: ScreenCapturing {
 }
 
 private struct WordOCR: WordRecognizing {
-    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) -> [RecognizedWord] { [example] }
+    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity) -> [RecognizedWord] { [example] }
 }
 
 private actor WordTranslator: Translator {
@@ -125,7 +125,7 @@ private actor WordTranslator: Translator {
 
 private struct MockAX: AccessibilityWordReading {
     let hit: Bool
-    func word(at point: CGPoint) -> LocatedWord? {
+    func locate(at point: CGPoint, granularity: HoverLookupGranularity) -> LocatedWord? {
         hit ? LocatedWord(text: "example", bounds: CGRect(origin: point, size: CGSize(width: 40, height: 16))) : nil
     }
 }
@@ -216,4 +216,53 @@ private actor BlankCapture: ScreenCapturing {
         let cursor = CGPoint(x: 12 + (start + end) / 2, y: size.height - 28 - 5)
         #expect(HoverWordHitTester.hit(cursor, in: words)?.text == (token == "设置" || token == "翻译" ? nil : token))
     }
+}
+
+@Test func lineRangesUseUTF16AndExcludeLineEndings() {
+    let text = "中文\r\n😀 Use HTTPRequest!\nNext."
+    let expected = (text as NSString).range(of: "😀 Use HTTPRequest!")
+    #expect(AXWordLocator.lineRange(in: text, at: 1) == nil)
+    #expect(AXWordLocator.lineRange(in: text, at: expected.location + 2) == expected)
+    #expect(AXWordLocator.lineRange(in: text, at: NSMaxRange(expected)) == nil)
+    #expect(AXWordLocator.lineRange(in: text, at: text.utf16.count) == nil)
+    #expect(AXWordLocator.lineRange(in: text, at: text.utf16.count - 1) == (text as NSString).range(of: "Next."))
+}
+
+@Test(arguments: [HoverCaptureMode.accessibilityOnly, .ocrOnly])
+func wholeLineUsesEngineAndCache(mode: HoverCaptureMode) async throws {
+    struct AX: AccessibilityWordReading {
+        func locate(at point: CGPoint, granularity: HoverLookupGranularity) -> LocatedWord? {
+            #expect(granularity == .line)
+            return LocatedWord(text: "Use HTTPRequest!", bounds: CGRect(x: 0, y: 0, width: 100, height: 30))
+        }
+    }
+    actor Engine: Translator {
+        let id = "line-test"
+        var calls = 0
+        func translate(_ texts: [String], from: Locale.Language?, to: Locale.Language) -> [String] {
+            #expect(texts == ["Use HTTPRequest!"])
+            calls += 1
+            return ["使用 HTTP 请求！"]
+        }
+    }
+    let context = try bitmap()
+    context.textPosition = CGPoint(x: 24, y: 70)
+    let text = NSAttributedString(string: "Use HTTPRequest!", attributes: [
+        NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 40, nil),
+        NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)])
+    CTLineDraw(CTLineCreateWithAttributedString(text), context)
+    let capture = HoverCapture(image: SendableCGImage(try #require(context.makeImage())))
+    let translator = Engine()
+    let engine = HoverWordEngine(capture: capture, ocr: TextRecognizer(), translator: translator,
+                                 cache: TranslationCache(storageURL: nil), axReader: AX())
+    let rect = CGRect(x: 0, y: 0, width: 320, height: 84)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 2))
+    for _ in 0..<2 {
+        let result = try await engine.lookup(region: region, cursorInRegion: CGPoint(x: 36, y: 42),
+                                             excluding: [3, 4], target: "zh-Hans", mode: mode, granularity: .line)
+        #expect(result?.word == "Use HTTPRequest!")
+        #expect(result?.translation == "使用 HTTP 请求！")
+        await engine.invalidateSpatialCache()
+    }
+    #expect(await translator.calls == 1)
 }

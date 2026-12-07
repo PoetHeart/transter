@@ -4,6 +4,7 @@ import TransterCore
 
 @MainActor
 final class AudioSubtitleSession {
+    var onTranslation: ((String) -> Void)?
     let panel = SubtitlePanel()
     private var task: Task<Void, Never>?
     private var generation = UUID()
@@ -55,7 +56,11 @@ final class AudioSubtitleSession {
                             translations[entry.id] = Task {
                                 do {
                                     try await pipeline.translate(entry) { rows in
-                                        if self.generation == token { self.panel.show(rows) }
+                                        guard self.generation == token else { return }
+                                        self.panel.show(rows)
+                                        if let text = rows.first(where: { $0.id == entry.id })?.translation {
+                                            self.onTranslation?(text)
+                                        }
                                     }
                                 } catch {
                                     if generation == token && !Task.isCancelled { translationError(error) }

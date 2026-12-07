@@ -37,11 +37,19 @@ final class HoverTooltipPanel {
         panel.contentView?.layer?.backgroundColor = NSColor.black.withAlphaComponent(style.opacity).cgColor
         let text = Self.attributedText(word: result.word, translation: result.translation, style: style)
         label.attributedStringValue = text
-        let layout = TooltipLayout(text: text, word: result.wordScreenRect, screen: screen)
+        label.maximumNumberOfLines = result.granularity == .line ? 0 : TooltipLayout.maximumLines
+        let layout = TooltipLayout(text: text, word: result.wordScreenRect, screen: screen, maximumLines: label.maximumNumberOfLines)
         label.preferredMaxLayoutWidth = layout.labelFrame.width
         panel.setFrame(layout.frame, display: true)
         label.frame = layout.labelFrame
-        panel.orderFrontRegardless()
+        if !panel.isVisible {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.09
+                panel.animator().alphaValue = 1
+            }
+        }
     }
 
     static func attributedText(word: String, translation: String, style: OverlayStyle) -> NSAttributedString {

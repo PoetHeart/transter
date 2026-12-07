@@ -9,6 +9,7 @@ public actor LiveRegionPipeline {
     private let translator: any Translator
     private let language: any LanguageDetecting
     private let cache: TranslationCache
+    private var lastFrameSequence: UInt64?
     private var detector = ChangeDetector()
     private var stopped = false
     private var busy = false
@@ -61,7 +62,11 @@ public actor LiveRegionPipeline {
         var next = detector
         let image = try await capture.capture(region: region, excludingWindowIDs: excluding)
         try checkActive()
-        guard next.imageChanged(image.cgImage) else { return nil }
+        if let sequence = image.frameSequence, sequence == lastFrameSequence { return nil }
+        guard next.imageChanged(image.cgImage) else {
+            lastFrameSequence = image.frameSequence
+            return nil
+        }
         let lines = try await ocr.recognize(image, regionSize: region.appKitRect.size)
         try checkActive()
         let paragraphs = LineMerger.merge(lines)
@@ -75,6 +80,7 @@ public actor LiveRegionPipeline {
         let blocks = paragraphs.enumerated().map { i, p in
             TranslatedBlock(id: String(i), sourceText: p.text, translatedText: values[i], rectInRegion: p.rectInRegion)
         }
+        lastFrameSequence = image.frameSequence
         detector = next
         defer { previous = blocks }
         return blocks == previous ? nil : blocks

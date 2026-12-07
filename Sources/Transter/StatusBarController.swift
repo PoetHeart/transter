@@ -33,6 +33,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     func setSubtitles(active: Bool) { subtitleItem.title = active ? "停止系统音频字幕" : "开启系统音频字幕" }
     private var stopItem = NSMenuItem()
 
+    private var notice: Task<Void, Never>?
+    func showCopyFeedback(_ text: String) {
+        notice?.cancel()
+        item.button?.title = " " + text
+        notice = Task {
+            do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
+            item.button?.title = ""
+        }
+    }
+
     private let feedback = NSMenuItem()
     func message(_ text: String?) {
         feedback.title = text ?? ""
@@ -68,6 +78,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         subtitleItem.target = target
         subtitleItem.action = #selector(target.toggleSubtitles)
         menu.addItem(subtitleItem)
+        let copy = menu.addItem(withTitle: "复制最近译文", action: #selector(target.copyRecentTranslation), keyEquivalent: "c")
+        copy.keyEquivalentModifierMask = [.command, .shift]
+        copy.target = target
         feedback.isEnabled = false
         feedback.isHidden = true
         menu.addItem(feedback)

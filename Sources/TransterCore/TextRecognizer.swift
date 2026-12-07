@@ -27,7 +27,7 @@ public actor TextRecognizer: TextRecognizing {
 }
 
 extension TextRecognizer: WordRecognizing {
-    public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) throws -> [RecognizedWord] {
+    public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity = .word) throws -> [RecognizedWord] {
         let handler = VNImageRequestHandler(cgImage: Self.hoverImage(image.cgImage, regionSize: regionSize))
         func observations(languages: [String]) throws -> [VNRecognizedTextObservation] {
             let request = VNRecognizeTextRequest()
@@ -65,6 +65,13 @@ extension TextRecognizer: WordRecognizing {
         for observation in primary {
             guard let best = corrected[observation.uuid] ?? observation.topCandidates(1).first else { continue }
             let text = best.string
+            if granularity == .line {
+                if best.confidence >= 0.45, AXWordLocator.isEnglishLine(text) {
+                    words.append(RecognizedWord(text: text, rectInRegion: CoordinateConverter.visionRect(observation.boundingBox, size: regionSize),
+                                                confidence: best.confidence))
+                }
+                continue
+            }
             for range in EnglishWordExtractor.ranges(in: text) {
                 let word = text[range]
                 guard Self.acceptsWord(word, confidence: best.confidence),

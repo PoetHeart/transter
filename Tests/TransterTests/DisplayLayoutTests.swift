@@ -119,3 +119,14 @@ import Testing
         }
     }
 }
+
+@MainActor @Test func wholeLineTooltipExpandsPastWordDefinitionLimit() {
+    let text = HoverTooltipPanel.attributedText(word: "Read the entire line.", translation: String(repeating: "完整显示译文。", count: 20),
+                                               style: OverlayStyle())
+    let screen = CGRect(x: -600, y: 100, width: 240, height: 800)
+    let word = CGRect(x: -500, y: 400, width: 56, height: 20)
+    let definition = TooltipLayout(text: text, word: word, screen: screen)
+    let line = TooltipLayout(text: text, word: word, screen: screen, maximumLines: 0)
+    #expect(line.labelFrame.height > definition.labelFrame.height)
+    #expect(screen.contains(line.frame))
+}

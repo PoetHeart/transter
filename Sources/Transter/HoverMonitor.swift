@@ -3,6 +3,7 @@ import TransterCore
 
 @MainActor
 final class HoverMonitor {
+    var onTranslation: ((String) -> Void)?
     let tooltip = HoverTooltipPanel()
     private var globalMonitor: Any?
     private var localMonitor: Any?
@@ -26,19 +27,23 @@ final class HoverMonitor {
         dismiss()
     }
 
-    private func dismiss() {
+    private func cancelLookup() {
         pending?.cancel()
         pending = nil
         scheduledAt = nil
         lookupTask?.cancel()
         lookupTask = nil
+    }
+
+    private func dismiss() {
+        cancelLookup()
         if displayedWord != nil {
             displayedWord = nil
             tooltip.hide()
         }
     }
 
-    typealias Lookup = @MainActor (ScreenRegion, CGPoint) async throws -> HoverWordResult?
+    typealias Lookup = @MainActor (ScreenRegion, CGPoint, HoverLookupGranularity) async throws -> HoverWordResult?
 
     func start(settings: AppSettings, invalidate: @escaping @MainActor () -> Void, lookup: @escaping Lookup, failure: @escaping @MainActor (Error) -> Void) {
         self.invalidate = invalidate
@@ -54,14 +59,17 @@ final class HoverMonitor {
             }
             observers.append((center, token))
         }
+        var commandPressed = NSEvent.modifierFlags.contains(.command)
         var optionPressed = NSEvent.modifierFlags.contains(.option)
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .otherMouseDown, .scrollWheel, .flagsChanged]
         let handle: @MainActor (NSEvent) -> Void = { [weak self] event in
             if event.type == .flagsChanged {
                 let pressed = event.modifierFlags.contains(.option)
-                guard settings.hoverRequireOptionKey, pressed != optionPressed else { return }
+                let command = event.modifierFlags.contains(.command)
+                guard command != commandPressed || (settings.hoverRequireOptionKey && pressed != optionPressed) else { return }
+                commandPressed = command
                 optionPressed = pressed
-                self?.schedule(settings: settings, lookup: lookup, failure: failure)
+                self?.schedule(settings: settings, lookup: lookup, failure: failure, force: true)
             } else if event.type == .mouseMoved {
                 self?.schedule(settings: settings, lookup: lookup, failure: failure)
             } else {
@@ -76,33 +84,42 @@ final class HoverMonitor {
         }
     }
 
-    private func schedule(settings: AppSettings, lookup: @escaping Lookup, failure: @escaping @MainActor (Error) -> Void) {
+    private func schedule(settings: AppSettings, lookup: @escaping Lookup, failure: @escaping @MainActor (Error) -> Void, force: Bool = false) {
         let cursor = NSEvent.mouseLocation
         guard !settings.hoverRequireOptionKey || NSEvent.modifierFlags.contains(.option) else {
             dismiss()
             return
         }
-        if displayedWord?.contains(cursor) == true { return }
-        if let scheduledAt, hypot(cursor.x - scheduledAt.x, cursor.y - scheduledAt.y) < 3 { return }
-        dismiss()
+        if !force, displayedWord?.contains(cursor) == true { return }
+        if !force, let scheduledAt, hypot(cursor.x - scheduledAt.x, cursor.y - scheduledAt.y) < 3 { return }
+        // A modifier change over the visible result can replace its content in place.
+        if force, displayedWord?.contains(cursor) == true { cancelLookup() }
+        else { dismiss() }
         scheduledAt = cursor
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.scheduledAt = nil
             self.pending = nil
             let cursor = NSEvent.mouseLocation
+            let granularity: HoverLookupGranularity = NSEvent.modifierFlags.contains(.command) ? .line : .word
             self.lookupTask = Task { @MainActor in
+                var didShow = false
+                defer {
+                    if !didShow && !Task.isCancelled { self.dismiss() }
+                }
                 do {
                     guard !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
                           let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }),
                           let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
                           let area = CoordinateConverter.hoverRegion(cursor: cursor, screen: screen.frame,
-                                                                    displayID: id, scale: screen.backingScaleFactor),
-                          let hit = try await lookup(area.region, area.cursorInRegion) else { return }
+                                                                    displayID: id, scale: screen.backingScaleFactor, granularity: granularity),
+                          let hit = try await lookup(area.region, area.cursorInRegion, granularity) else { return }
                     try Task.checkCancellation()
                     guard !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor,
                           !settings.hoverRequireOptionKey || NSEvent.modifierFlags.contains(.option) else { return }
+                    didShow = true
                     self.displayedWord = hit.wordScreenRect
+                    self.onTranslation?(hit.translation)
                     self.tooltip.show(hit, in: screen.visibleFrame)
                 } catch {
                     if !Task.isCancelled { failure(error) }

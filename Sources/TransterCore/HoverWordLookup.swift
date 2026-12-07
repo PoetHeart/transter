@@ -8,7 +8,7 @@ public struct RecognizedWord: Equatable, Sendable {
 }
 
 public protocol WordRecognizing: Sendable {
-    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize) async throws -> [RecognizedWord]
+    func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity) async throws -> [RecognizedWord]
 }
 
 public enum EnglishWordExtractor {
@@ -25,10 +25,11 @@ public enum EnglishWordExtractor {
 extension CoordinateConverter {
     /// Clip in global bottom-left points first, then measure from the clipped top-left.
     public static func hoverRegion(cursor: CGPoint, screen: CGRect, displayID: CGDirectDisplayID, scale: CGFloat,
-                                   boxSize: CGSize = CGSize(width: 420, height: 104)) -> (region: ScreenRegion, cursorInRegion: CGPoint)? {
+                                   boxSize: CGSize = CGSize(width: 420, height: 104), granularity: HoverLookupGranularity = .word) -> (region: ScreenRegion, cursorInRegion: CGPoint)? {
         guard screen.contains(cursor) else { return nil }
-        let box = CGRect(x: cursor.x - boxSize.width / 2, y: cursor.y - boxSize.height / 2,
-                         width: boxSize.width, height: boxSize.height)
+        let width = granularity == .line ? screen.width : boxSize.width
+        let box = CGRect(x: granularity == .line ? screen.minX : cursor.x - width / 2, y: cursor.y - boxSize.height / 2,
+                         width: width, height: boxSize.height)
         guard let region = region(selection: box, screen: screen, displayID: displayID, scale: scale) else { return nil }
         return (region, CGPoint(x: cursor.x - region.appKitRect.minX, y: region.appKitRect.maxY - cursor.y))
     }
@@ -62,6 +63,7 @@ public struct HoverWordResult: Sendable {
     public let word: String
     public let translation: String
     public let wordScreenRect: CGRect
+    public var granularity: HoverLookupGranularity = .word
 }
 
 public enum HoverWordCacheKey {
@@ -82,7 +84,7 @@ public actor HoverWordEngine {
         let text: String
         let bounds: CGRect
     }
-    private var spatial: (display: CGDirectDisplayID, expires: ContinuousClock.Instant, words: [ScreenWord])?
+    private var spatial: (display: CGDirectDisplayID, granularity: HoverLookupGranularity, expires: ContinuousClock.Instant, words: [ScreenWord])?
     private var revision: UInt64 = 0
 
     public func invalidateSpatialCache() {
@@ -99,18 +101,18 @@ public actor HoverWordEngine {
         self.cache = cache
     }
 
-    public func lookup(region: ScreenRegion, cursorInRegion: CGPoint, excluding: Set<CGWindowID>, target: String, useDictionary: Bool = true, mode: HoverCaptureMode = .hybrid) async throws -> HoverWordResult? {
+    public func lookup(region: ScreenRegion, cursorInRegion: CGPoint, excluding: Set<CGWindowID>, target: String, useDictionary: Bool = true, mode: HoverCaptureMode = .hybrid, granularity: HoverLookupGranularity = .word) async throws -> HoverWordResult? {
         let language = Locale.Language(identifier: target)
         let english = Locale.Language(identifier: "en")
         guard !LanguageDetector.matches(english, language) else { return nil }
         try Task.checkCancellation()
         let cursor = CGPoint(x: region.appKitRect.minX + cursorInRegion.x, y: region.appKitRect.maxY - cursorInRegion.y)
         let word: ScreenWord
-        if mode != .ocrOnly, let hit = axReader?.word(at: cursor) {
+        if mode != .ocrOnly, let hit = await axReader?.locate(at: cursor, granularity: granularity) {
             word = ScreenWord(text: hit.text, bounds: hit.bounds)
         } else if mode == .accessibilityOnly {
             return nil
-        } else if let spatial, spatial.display == region.displayID, spatial.expires > .now,
+        } else if let spatial, spatial.display == region.displayID, spatial.granularity == granularity, spatial.expires > .now,
            let hit = HoverWordHitTester.hit(cursor, in: spatial.words, rect: \.bounds) {
             word = hit
         } else {
@@ -120,7 +122,7 @@ public actor HoverWordEngine {
             try Task.checkCancellation()
             let size = region.appKitRect.size
             guard HoverImagePrecheck.hasContrast(image.cgImage, regionSize: size, cursor: cursorInRegion) else { return nil }
-            let words = try await ocr.recognizeWords(image, regionSize: size)
+            let words = try await ocr.recognizeWords(image, regionSize: size, granularity: granularity)
             try Task.checkCancellation()
             guard revision == generation else { return nil }
             // Convert local top-left boxes to global bottom-left points once per OCR pass.
@@ -130,17 +132,18 @@ public actor HoverWordEngine {
                                   width: r.width, height: r.height)
                 return ScreenWord(text: item.text, bounds: rect)
             }
-            spatial = (region.displayID, .now.advanced(by: .milliseconds(900)), globalWords)
+            spatial = (region.displayID, granularity, .now.advanced(by: .milliseconds(900)), globalWords)
             guard let hit = HoverWordHitTester.hit(cursor, in: globalWords, rect: \.bounds) else { return nil }
             word = hit
         }
-        let phrase = IdentifierWordSplitter.phrase(word.text)
-        if useDictionary, target == "zh-Hans", phrase.range(of: #"^[A-Za-z]+$"#, options: .regularExpression) != nil,
+        try Task.checkCancellation()
+        let phrase = granularity == .line ? word.text : IdentifierWordSplitter.phrase(word.text)
+        if granularity == .word, useDictionary, target == "zh-Hans", phrase.range(of: #"^[A-Za-z]+$"#, options: .regularExpression) != nil,
            let gloss = dictionary?.lookup(phrase) {
             return HoverWordResult(word: word.text, translation: gloss, wordScreenRect: word.bounds)
         }
         let namespace = translator.id == "apple" ? target : translator.id + "/" + target
-        let key = HoverWordCacheKey.normalize(phrase)
+        let key = granularity == .line ? phrase : HoverWordCacheKey.normalize(phrase)
         let translation: String
         if let cached = await cache.get(key, target: namespace) {
             translation = cached
@@ -152,6 +155,6 @@ public actor HoverWordEngine {
             guard !translation.isEmpty else { return nil }
             await cache.set(translation, for: key, target: namespace)
         }
-        return HoverWordResult(word: word.text, translation: TranslationCache.normalize(translation), wordScreenRect: word.bounds)
+        return HoverWordResult(word: word.text, translation: TranslationCache.normalize(translation), wordScreenRect: word.bounds, granularity: granularity)
     }
 }

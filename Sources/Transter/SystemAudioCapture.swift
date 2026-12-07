@@ -18,6 +18,8 @@ final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, Send
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first else { throw CocoaError(.fileReadNoSuchFile) }
         let config = SCStreamConfiguration()
+        config.minimumFrameInterval = CMTime(value: 10, timescale: 1)
+        config.queueDepth = 1
         config.capturesAudio = true
         config.excludesCurrentProcessAudio = true
         config.width = 2

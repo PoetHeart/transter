@@ -2,7 +2,12 @@ import ScreenCaptureKit
 
 public struct SendableCGImage: @unchecked Sendable {
     public let cgImage: CGImage
-    public init(_ image: CGImage) { cgImage = image }
+    let frameSequence: UInt64?
+    public init(_ image: CGImage) { self.init(image, frameSequence: nil) }
+    init(_ image: CGImage, frameSequence: UInt64?) {
+        cgImage = image
+        self.frameSequence = frameSequence
+    }
 }
 
 public protocol ScreenCapturing: Sendable {

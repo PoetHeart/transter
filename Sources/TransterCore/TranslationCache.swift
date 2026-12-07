@@ -10,8 +10,32 @@ public actor TranslationCache {
         }
     }
     public static func normalize(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-    private var values: [Key: String] = [:]
-    private var order: [Key] = []
+    // Nodes are exclusively owned by this actor. The dictionary retains each node.
+    private final class Node {
+        let key: Key
+        var value: String
+        weak var older: Node?
+        weak var newer: Node?
+        init(_ key: Key, _ value: String) {
+            self.key = key
+            self.value = value
+        }
+    }
+    private var values: [Key: Node] = [:]
+    private var oldest: Node?
+    private var newest: Node?
+    private var observers: [UUID: AsyncStream<Int>.Continuation] = [:]
+
+    public func counts() -> AsyncStream<Int> {
+        let id = UUID()
+        let (stream, sink) = AsyncStream<Int>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        observers[id] = sink
+        sink.yield(count)
+        sink.onTermination = { [weak self] _ in Task { await self?.removeObserver(id) } }
+        return stream
+    }
+    private func removeObserver(_ id: UUID) { observers[id] = nil }
+    private func countChanged() { for sink in observers.values { sink.yield(count) } }
     private struct Record: Codable {
         let key: Key
         let value: String
@@ -24,8 +48,12 @@ public actor TranslationCache {
         if let storageURL, let data = try? Data(contentsOf: storageURL),
            let records = try? JSONDecoder().decode([Record].self, from: data) {
             for record in records.suffix(5000) where values[record.key] == nil {
-                order.append(record.key)
-                values[record.key] = record.value
+                let node = Node(record.key, record.value)
+                values[record.key] = node
+                node.older = newest
+                newest?.newer = node
+                newest = node
+                if oldest == nil { oldest = node }
             }
         }
     }
@@ -42,27 +70,58 @@ public actor TranslationCache {
         pending?.cancel()
         pending = nil
         guard let storageURL else { return }
-        let records = order.compactMap { key in values[key].map { Record(key: key, value: $0) } }
+        var records: [Record] = []
+        var cursor = oldest
+        while let node = cursor {
+            records.append(Record(key: node.key, value: node.value))
+            cursor = node.newer
+        }
         try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(records).write(to: storageURL, options: .atomic)
     }
     public var count: Int { values.count }
     public func get(_ text: String, target: String) -> String? {
         let key = Key(text, target)
-        guard let value = values[key] else { return nil }
-        touch(key)
-        return value
+        guard let node = values[key] else { return nil }
+        promote(node)
+        return node.value
     }
     public func set(_ value: String, for text: String, target: String) {
         let key = Key(text, target)
-        values[key] = value
-        touch(key)
-        if order.count > 5000 { values.removeValue(forKey: order.removeFirst()) }
+        if let node = values[key] {
+            node.value = value
+            promote(node)
+        } else {
+            let node = Node(key, value)
+            values[key] = node
+            append(node)
+            if values.count > 5000, let victim = oldest {
+                oldest = victim.newer
+                oldest?.older = nil
+                values[victim.key] = nil
+            } else { countChanged() }
+        }
         scheduleWrite()
     }
-    private func touch(_ key: Key) {
-        order.removeAll { $0 == key }
-        order.append(key)
+    private func promote(_ node: Node) {
+        guard node !== newest else { return }
+        if node === oldest { oldest = node.newer }
+        node.older?.newer = node.newer
+        node.newer?.older = node.older
+        append(node)
     }
-    public func clear() { values.removeAll(); order.removeAll(); scheduleWrite() }
+    private func append(_ node: Node) {
+        node.older = newest
+        node.newer = nil
+        newest?.newer = node
+        newest = node
+        if oldest == nil { oldest = node }
+    }
+    public func clear() {
+        oldest = nil
+        newest = nil
+        values.removeAll()
+        countChanged()
+        scheduleWrite()
+    }
 }

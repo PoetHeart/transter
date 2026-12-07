@@ -5,7 +5,7 @@ public struct TooltipLayout {
     public let labelFrame: CGRect
     public static let maximumLines = 4
 
-    public init(text: NSAttributedString, word: CGRect, screen: CGRect) {
+    public init(text: NSAttributedString, word: CGRect, screen: CGRect, maximumLines: Int = Self.maximumLines) {
         // Reserve the text field cell's horizontal drawing insets as well as the panel padding.
         let cellInset: CGFloat = 6
         let width = min(max(1, screen.width - 32), 520, ceil(text.size().width) + 24 + cellInset)
@@ -15,7 +15,7 @@ public struct TooltipLayout {
         // Measure the four-line limit using the actual glyphs, including fallback fonts for IPA and CJK.
         let container = NSTextContainer(size: CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
-        container.maximumNumberOfLines = Self.maximumLines
+        container.maximumNumberOfLines = maximumLines
         container.lineBreakMode = .byWordWrapping
         let storage = NSTextStorage(attributedString: text)
         let manager = NSLayoutManager()
