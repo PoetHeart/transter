@@ -17,6 +17,7 @@
 - [x] **Phase 15**: Polish & bugfixes (styled hover tooltip, auto permission recheck, subtitle icon state, improved dictionary & cache isolation, grouped settings + LLM connection test, custom `AppIcon.icns`, smart-restart launcher & install script)
 - [x] **Phase 16**: Recognition accuracy fixes (accurate bilingual OCR with language correction, 2x upscaling for low-DPI crops, confidence & noise filtering, strict-then-edge hit-testing, AX tolerance & space-change cache invalidation)
 - [x] **Phase 17**: Refined macOS HIG `AppIcon.icns`, menu bar「权限检测…」window next to Settings, and「制作者：evan wei」footer credit
+- [ ] **Phase 18**: Power saving (sleep suspend, frame-sequence skip, low-fps audio stream, Low Power Mode), fluidity (`O(1)` LRU cache + clear UI, off-main-thread AX, 90ms fade-in), and convenience (`⌘⇧C` quick copy, `⌘`-hover full-line translation)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*

@@ -497,7 +497,26 @@ public protocol Translator: Sendable {
   - 重新生成 `Resources/AppIcon.icns`，运行 `./scripts/build_app.sh`、`plutil -lint`、`codesign --verify --deep --strict build/Transter.app` 全部通过；
   - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 `feat(phase-17): refined macOS HIG app icon, permission checker, and author credit`。
 
+### 阶段 18：极致流畅度、节能省电与日常便利性升级
+- **18.1 节能省电（息屏挂起 + 静态帧跳过 + 音频流降帧 + 低电量自适应）**
+  - **息屏/休眠/锁屏自动挂起与恢复**：监听 `NSWorkspace.screensDidSleepNotification`、`willSleepNotification`、`sessionDidResignActiveNotification` 与对应唤醒通知；离开/合盖时挂起运行中的区域监控、悬停监听与系统音频字幕（保留挂起前状态），唤醒后自动恢复；抽出纯状态机 `SleepSuspendState` 供单测。
+  - **静态帧序号跳过**：`RegionFrames` 记录单调递增的 `frameSequence: UInt64`；`LiveRegionPipeline` 在流未产出新帧时直接跳过 dHash 与 OCR，静态画面接近 0 CPU 占用。
+  - **系统音频流压低空视频帧率**：`SystemAudioCapture` 配置 `minimumFrameInterval = CMTime(value: 10, timescale: 1)`（0.1 fps）与 `queueDepth = 1`，消除 60fps 空视频帧唤醒。
+  - **低电量模式自适应**：监听 `NSProcessInfoPowerStateDidChange` 与 `ProcessInfo.processInfo.isLowPowerModeEnabled`，实现纯函数 `PowerPolicy.effectiveInterval(base:lowPower:)`（低电量时放宽区域刷新间隔为 `min(2.5, max(1.0, base * 1.5))`）。
+- **18.2 流畅度（`O(1)` 缓存 + 后台 AX + 90ms 淡入）**
+  - **`O(1)` 双向链表 `TranslationCache`**：替换线性数组 `order.removeAll`，使 5000 条 LRU 读写达到 `O(1)` 微秒级，保持磁盘持久化格式兼容；在设置页展示「已缓存 N 条」与「清空缓存」按钮。
+  - **后台队列执行 AX IPC**：将 `AccessibilityWordReader` 的跨进程 `AXUIElement` 调用放到独立并发队列（不阻塞 `@MainActor`，也不占用 Swift 协作线程池），消除慢响应窗口引起的界面卡顿。
+  - **悬停浮层 90ms 轻柔淡入**：`HoverTooltipPanel` 从隐藏态出现时使用 `NSAnimationContext` 做 90ms `alphaValue` `0 → 1` 淡入；可见态切词直接平滑更新不闪烁。
+- **18.3 日常高频便利性（`⌘⇧C` 一键复制译文 + 按住 `⌘` 悬停翻整行）**
+  - **全局快捷键 `⌘⇧C` 复制最近译文**：扩展 `GlobalHotkeyManager` 注册 `⌘⇧C`（id = 3），菜单栏新增「复制最近译文（`⌘⇧C`）」；记录悬停/区域/字幕产出的最近译文，一键写入系统剪贴板并给出短暂「已复制译文」反馈。
+  - **悬停按住 `⌘` 翻译光标所在整行英文**：新增 `HoverLookupGranularity`（`.word` / `.line`）；默认仍为单词，按住 `⌘` 悬停（或光标停留时按下 `⌘`）自动切换整行模式：AX 路径提取光标所在整行英文（`AXWordLocator.lineRange(in:at:)`），OCR 路径命中光标所在整行文本并调用当前翻译引擎 + 缓存，在悬停浮层完整展示整行译文。
+- **自动验收**：
+  - 补充单元测试覆盖：`O(1)` `TranslationCache` 淘汰与持久化、`PowerPolicy.effectiveInterval`、`SleepSuspendState` 挂起恢复、`RegionStreamCapture` 同帧跳过、`AXWordLocator.lineRange` 与 `HoverWordEngine` `.line` 整行模式（AX + OCR + 缓存）。
+  - 运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过（零警告零错误）。
+  - 运行 `./scripts/build_app.sh`、`plutil -lint build/Transter.app/Contents/Info.plist`、`codesign --verify --deep --strict build/Transter.app` 全部通过。
+  - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 `feat(phase-18): power saving, O(1) LRU cache, line hover mode, and quick copy`（本轮不执行 `git push`）。
+
 ---
 
 ## 4. 全部规划状态
-阶段 1–17 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词、V2（大模型引擎 + 系统音频字幕）、体验打磨、识别准确率修复与应用图标/权限检测/署名。
+阶段 1–18 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词、V2（大模型引擎 + 系统音频字幕）、体验打磨、识别准确率修复、图标/权限检测/署名及节能流畅度便利性升级。
