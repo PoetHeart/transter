@@ -2,6 +2,7 @@ import CoreText
 import Foundation
 import Testing
 @testable import TransterCore
+@testable import TransterPlatform
 
 @Test func extractsEnglishWords() {
     let text = "（中文） “Hello,” well-known dog's don’t. 123 I a"

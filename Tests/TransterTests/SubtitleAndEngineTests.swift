@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import TransterCore
+@testable import TransterPlatform
 
 private struct Keys: APIKeyStoring {
     func read(account: String) throws -> String? { "mock" }

@@ -2,6 +2,7 @@ import Foundation
 import ScreenCaptureKit
 import Testing
 @testable import TransterCore
+@testable import TransterPlatform
 
 private actor StreamBackend: RegionStreaming {
     let token = UUID()

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import TransterCore
+import TransterPlatform
 
 @Test func cacheEviction() async {
     let cache = TranslationCache(storageURL: nil)

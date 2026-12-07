@@ -1,7 +1,7 @@
 import SwiftUI
-@testable import Transter
 import Testing
 @testable import TransterCore
+@testable import TransterPlatform
 
 @Test func cardUsesCurrentMeasurementAndAvailableSide() {
     let screen = CGRect(x: -1000, y: 100, width: 1000, height: 600)
@@ -94,7 +94,7 @@ import Testing
     func layout(size: CGFloat) -> TooltipLayout {
         var style = OverlayStyle()
         style.fontSize = size
-        let text = HoverTooltipPanel.attributedText(word: "word", translation: "/wɜːd/ 中文释义", style: style)
+        let text = TooltipTextFormatter.attributedText(word: "word", translation: "/wɜːd/ 中文释义", style: style)
         for index in [0, 6, text.length - 1] {
             #expect((text.attribute(.font, at: index, effectiveRange: nil) as? NSFont)?.pointSize == size)
         }
@@ -113,7 +113,7 @@ import Testing
     for hover in [false, true] {
         for region in [false, true] {
             for subtitles in [false, true] {
-                #expect(StatusBarController.iconAlpha(hover: hover, region: region, subtitles: subtitles)
+                #expect(StatusBarAppearance.iconAlpha(hover: hover, region: region, subtitles: subtitles)
                         == ([hover, region, subtitles].contains(true) ? 1 : 0.45))
             }
         }
@@ -121,7 +121,7 @@ import Testing
 }
 
 @MainActor @Test func wholeLineTooltipExpandsPastWordDefinitionLimit() {
-    let text = HoverTooltipPanel.attributedText(word: "Read the entire line.", translation: String(repeating: "完整显示译文。", count: 20),
+    let text = TooltipTextFormatter.attributedText(word: "Read the entire line.", translation: String(repeating: "完整显示译文。", count: 20),
                                                style: OverlayStyle())
     let screen = CGRect(x: -600, y: 100, width: 240, height: 800)
     let word = CGRect(x: -500, y: 400, width: 56, height: 20)

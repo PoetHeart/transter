@@ -12,6 +12,8 @@ if [ ! -s Resources/AppIcon.icns ]; then
 fi
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp Resources/Info.plist "$app/Contents/"
+build_number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+plutil -replace CFBundleVersion -string "$build_number" "$app/Contents/Info.plist"
 cp "$(swift build -c release --show-bin-path)/Transter" "$app/Contents/MacOS/"
 identity=-
 if security find-identity -v -p codesigning | grep -q '"Transter Dev"'; then

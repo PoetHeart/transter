@@ -1,6 +1,7 @@
 import AppKit
 import Testing
-@testable import Transter
+@testable import TransterCore
+@testable import TransterPlatform
 
 @MainActor @Test func quickCopyKeepsLastNonemptyResultAndPreservesParagraphs() {
     let pasteboard = NSPasteboard.withUniqueName()

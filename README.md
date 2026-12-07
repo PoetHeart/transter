@@ -41,10 +41,10 @@ Transter 是 macOS 菜单栏屏幕翻译工具，支持悬停查词、区域翻�
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build
 swift test
-./scripts/run.sh
+./"启动 Transter.command"
 ```
 
-仅打包可运行 `./scripts/build_app.sh`，产物为 `build/Transter.app`。也可以直接双击项目根目录的 `启动 Transter.command` 一键启动（首次运行或代码变更时会自动构建，已有更新的构建时会自动重启旧进程）。
+仅打包可运行 `./scripts/build_app.sh`，产物为 `build/Transter.app`（`CFBundleVersion` 自动按 Git 提交数递增）。日常启动直接双击或运行项目根目录的 `启动 Transter.command`（首次运行或代码变更时会自动构建，已有更新的构建时会自动重启旧进程）。
 
 如需安装到「应用程序」，运行 `./scripts/install_app.sh`，它会构建并同步到 `/Applications/Transter.app`。构建包使用深海蓝至靛紫渐变的「A / 文」双语叠卡图标，打包后会更新应用包时间戳以刷新 Finder 图标。菜单底部和设置窗口底部均显示「制作者：evan wei」。
 
@@ -75,4 +75,4 @@ codesign --verify --deep --strict build/Transter.app
 - 语言识别受短句、专名和混合语言影响。翻译支持范围取决于系统语言包。macOS 26 及以上直接使用已安装的翻译会话，macOS 15 使用 SwiftUI 会话。两条路径均需在对应系统上人工验收。
 - 截图和识别结果在内存中处理。最近 5000 条翻译缓存（含原文）保存在 `~/Library/Application Support/Transter/translation_cache.json`。设置保存在 UserDefaults。浮层允许鼠标穿透，长译文在有限空间内可能显示不全。
 
-逐阶段结果和人工核验清单见 [实施记录](docs/PROGRESS.md)。
+架构说明见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)，逐阶段结果和人工核验清单见 [实施记录](docs/PROGRESS.md)。

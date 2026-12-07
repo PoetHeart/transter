@@ -18,6 +18,7 @@
 - [x] **Phase 16**: Recognition accuracy fixes (accurate bilingual OCR with language correction, 2x upscaling for low-DPI crops, confidence & noise filtering, strict-then-edge hit-testing, AX tolerance & space-change cache invalidation)
 - [x] **Phase 17**: Refined macOS HIG `AppIcon.icns`, menu bar「权限检测…」window next to Settings, and「制作者：evan wei」footer credit
 - [x] **Phase 18**: Power saving (sleep suspend, frame-sequence skip, low-fps audio stream, Low Power Mode), fluidity (`O(1)` LRU cache + clear UI, off-main-thread AX, 90ms fade-in), and convenience (`⌘⇧C` quick copy, `⌘`-hover full-line translation)
+- [x] **Phase 19**: Architecture refactor (`TransterCore` / `TransterPlatform` / `Transter` 3-layer split, library-only `TransterTests`, feature subfolders, `HoverController`/`RegionController`/`SubtitleController` decomposition, updated `AGENTS.md` + `docs/ARCHITECTURE.md`, CI workflow, git-count build versioning, single launcher script)
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
@@ -108,6 +109,13 @@
 - 按住 ⌘ 可在静止光标下切换整行与单词。整行路径支持 AX 视觉行和换行符定位、Vision 行框命中与引擎缓存。⌘⇧C 和菜单操作复制最近显示的悬停、区域或字幕译文。
 - 使用完整 Xcode 执行 Debug 构建和全量测试，56 项通过，零编译警告、零错误。新增 9 项涵盖电量策略、交错挂起与恢复、帧序号及同帧跳过、旧缓存重载和清空、UTF-16 行范围、AX 模拟与真实 Vision 整行翻译、长译文布局和独立剪贴板。
 - Release 打包成功，包内可执行文件与图标、Info.plist 语法和严格深度签名均通过检查。Release 编译无警告。本机缺少 Transter Dev 证书，打包脚本输出项目约定的临时签名警告并使用 ad-hoc 签名。
+
+### 阶段 19 · 2026-12-07
+
+- 重构为三层目标结构：`TransterCore`（纯逻辑、协议与模型，零系统 UI/IO 框架导入）→ `TransterPlatform`（ScreenCaptureKit、Vision、Translation、AX、Dictionary、Keychain、Speech 及可测布局视图）→ `Transter`（轻量菜单栏应用壳）；`TransterTests` 不再依赖可执行目标 `Transter`。
+- 按功能领域建立子目录（`Capture/`、`OCR/`、`Hover/`、`Translation/`、`Pipeline/`、`Layout/`、`Controllers/` 等），并将 `AppCoordinator` 拆出 `HoverController`、`RegionController`、`SubtitleController`。
+- 更新 `AGENTS.md`，将历史计划归档至 `docs/history/PLAN_PHASES_1_18.md` 并新增简洁的 `docs/ARCHITECTURE.md`；新增 `.github/workflows/ci.yml`；`scripts/build_app.sh` 自动按 Git 提交数写入 `CFBundleVersion`；移除重复的 `scripts/run.sh`，统一保留 `启动 Transter.command`。
+- 完整 Xcode 工具链下 Debug / Release 构建零警告零错误，全部 56 项单元测试通过，打包、`plutil -lint` 与 `codesign --verify --deep --strict` 均通过。
 
 ## Manual Verification
 

@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 import Translation
 @testable import TransterCore
+@testable import TransterPlatform
 
 @Test func installedPairsAreReusedAndFailuresInvalidateOnlyTheirPair() async throws {
     let checks = Mutex(0)

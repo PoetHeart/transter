@@ -1,13 +1,13 @@
 import Speech
 import Testing
-@testable import Transter
 @testable import TransterCore
+@testable import TransterPlatform
 
 @Test func permissionBadgesReflectSystemStates() {
     for (speech, badge): (SFSpeechRecognizerAuthorizationStatus, String) in [
         (.notDetermined, "待申请"), (.denied, "未授权"), (.restricted, "未授权"), (.authorized, "已授权")
     ] {
-        let snapshot = PermissionSnapshot(screen: false, accessibility: true, speech: speech)
+        let snapshot = PermissionSnapshot(screen: false, accessibility: true, speechAuthorization: speech)
         #expect(snapshot[.screen].rawValue == "未授权")
         #expect(snapshot[.accessibility].rawValue == "已授权")
         #expect(snapshot[.speech].rawValue == badge)
@@ -30,7 +30,7 @@ import Testing
     }
     let source = PermissionSource()
     var changes = 0
-    let checker = PermissionCheckWindow(readSnapshot: { source.current }, permissionsChanged: { changes += 1 })
+    let checker = PermissionTracker(readSnapshot: { source.current }, onChange: { changes += 1 })
     checker.refresh()
     #expect(changes == 0)
     source.current = PermissionSnapshot(screen: true, accessibility: true, speech: .authorized)

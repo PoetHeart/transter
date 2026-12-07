@@ -2,6 +2,7 @@ import CoreText
 import Foundation
 import Testing
 import TransterCore
+import TransterPlatform
 
 @Test func visionReadsRenderedText() async throws {
     let context = try #require(CGContext(data: nil, width: 700, height: 240, bitsPerComponent: 8, bytesPerRow: 0,

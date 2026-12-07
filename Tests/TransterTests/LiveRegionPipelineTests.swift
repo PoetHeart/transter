@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import Testing
 @testable import TransterCore
+@testable import TransterPlatform
 
 private func pattern(reverse: Bool, perturb: Bool = false) throws -> SendableCGImage {
     let context = try #require(CGContext(data: nil, width: 9, height: 8, bitsPerComponent: 8, bytesPerRow: 9,
