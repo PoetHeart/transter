@@ -435,7 +435,31 @@ public protocol Translator: Sendable {
   - `./scripts/build_app.sh`、`plutil -lint build/Transter.app/Contents/Info.plist` 与 `codesign --verify --deep --strict build/Transter.app` 全部通过。
   - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 `feat(phase-14): LLM/Ollama translator and live system audio subtitles`。
 
+### 阶段 15：体验打磨、暗坑修复、专属 App 图标与安装工具
+- **15.1 悬停浮层应用设置 + 视觉层级优化**
+  - `HoverTooltipPanel` 接收 `OverlayStyle`，实时应用用户设置的 `fontSize` 与 `opacity`（不再写死 `13 pt` / `0.84`）。
+  - 用 `NSAttributedString` 拉开视觉层级：英文原词（柔和浅灰/淡蓝白、中等字重）+ 音标（`/…/` 淡灰）+ 中文译文（纯白清晰高亮）；同步更新 `TooltipLayout` 基于实际字体与富文本精确测量多行尺寸，确保不截字。
+- **15.2 辅助功能权限自动复检 + 音频字幕图标高亮修复**
+  - 修复 `StatusBarController.update(...)`：新增 `subtitlesActive: Bool`，使悬停、区域翻译或系统音频字幕任一活跃时图标均保持 `1.0` 全亮。
+  - 当开启了依赖辅助功能的悬停模式但尚未授权时，在打开菜单、激活应用以及轻量轮询（如 2 秒间隔，授权后立刻停止）中自动复检 `PermissionManager.hasAccessibilityPermission()`，用户勾选权限切回桌面后立刻自动拉起悬停监听并点亮图标，无需手动重开关或重启。
+- **15.3 离线词典解析增强 + 词典/机翻缓存隔离**
+  - 优化 `DictionaryEntryParser`：支持保留中文释义内部的顿号/逗号/省略号连贯短语（单义项适度限长防冗长），并兼容无 `①②` 编号的单义项词条；保持对 `run → 瞤 rún` 拼音误匹配的严格拦截。
+  - 隔离词典结果与机器翻译缓存（本地离线词典零延迟直接返回，不写入机器翻译 `TranslationCache`），确保在设置里开关「优先使用系统英汉词典」对已查过的词立刻生效、不串味。
+- **15.4 设置页原生分组美化 + 大模型「测试连接 & 预设」**
+  - 重构 `SettingsView` 为 `.formStyle(.grouped)`，按「悬停查词」「区域翻译」「外观」「通用与权限」分组，去掉多余硬编码窄宽度留白。
+  - 在「引擎与字幕」页增加：常用预设一键填充（Ollama 本地 / OpenAI / DeepSeek），以及「测试连接」按钮（用当前表单地址/模型/密钥发送 `"hello"` 测试连通性并展示返回译文与耗时 ms，或明确错误提示）。
+- **15.5 专属圆角 App 图标（`AppIcon.icns`）+ 智能重启启动器 + 安装脚本**
+  - 新增 `scripts/generate_app_icon.swift`：基于方案 A（双语叠卡 `A / 文`），用 CoreGraphics 绘制 macOS 风格圆角深靛蓝渐变底 + 居中白色双语叠卡矢量图标，生成各尺寸 `.iconset` 并用系统 `iconutil -c icns` 产出 `Resources/AppIcon.icns`。
+  - `Resources/Info.plist` 增加 `CFBundleIconFile = AppIcon`，`scripts/build_app.sh` 自动将 `Resources/AppIcon.icns` 打包进 `build/Transter.app/Contents/Resources/AppIcon.icns`（缺失时自动生成）。
+  - 升级 `启动 Transter.command`：即使本次未重新编译，若检测到 `build/Transter.app/Contents/MacOS/Transter` 的修改时间晚于正在运行的 `Transter` 进程启动时间，自动重启旧进程以保证永远运行最新版。
+  - 新增 `scripts/install_app.sh`（`chmod +x`）：一键构建并同步安装到 `/Applications/Transter.app`（验收时只做 `bash -n` 语法校验，不要在自动化流程里写入 `/Applications`）。
+- **自动验收**：
+  - 补充单元测试覆盖词典增强提取、词典/机翻切换不串缓存、`TooltipLayout` 随字号变化测量、字幕活跃状态图标高亮逻辑等。
+  - `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过（零警告零错误）。
+  - `./scripts/build_app.sh` 成功，核验 `build/Transter.app/Contents/Resources/AppIcon.icns` 存在且非空、`plutil -lint` 与 `codesign --verify --deep --strict build/Transter.app` 通过、`bash -n` 校验所有脚本通过。
+  - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 `feat(phase-15): polish hover UI, auto-recheck permissions, app icon, and launcher`。
+
 ---
 
 ## 4. 全部规划状态
-阶段 1–14 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词及 V2（大模型引擎 + 系统音频字幕）。
+阶段 1–15 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词、V2（大模型引擎 + 系统音频字幕）与体验打磨。
