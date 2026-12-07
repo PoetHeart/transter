@@ -1,78 +1,162 @@
+<div align="center">
+
+<img src="docs/assets/icon.png" alt="Transter Icon" width="116" height="116" />
+
 # Transter
 
-Transter 是 macOS 菜单栏屏幕翻译工具，支持悬停查词、区域翻译和系统音频双语字幕。
+**macOS 菜单栏实时屏幕与系统音频翻译工具**  
+全局悬停查词 · 屏幕区域实时覆盖翻译 · 系统音频双语字幕
 
-**悬停查词**默认开启。授权辅助功能或屏幕录制后，将鼠标停在英文单词上约 0.22 秒，应用会识别光标附近的屏幕文字，并在词上方显示原词、可用音标和译文（长释义最多四行），例如 `example  示例`。顶边空间不足时浮层显示在词下方。移开、点击或滚动即可隐藏。浏览器、PDF 和图片中的单词都可以查，准确度取决于屏幕上文字的清晰度。
+[![CI](https://github.com/PoetHeart/transter/actions/workflows/ci.yml/badge.svg)](https://github.com/PoetHeart/transter/actions/workflows/ci.yml)
+![Platform](https://img.shields.io/badge/macOS-15.0%2B-0A7EA4?logo=apple&logoColor=white)
+![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)
+![Arch](https://img.shields.io/badge/Apple_Silicon-arm64-4F46E5)
+![Deps](https://img.shields.io/badge/Dependencies-Zero_3rd--Party-10B981)
 
-按住 **⌘** 可翻译光标所在的整行英文，松开后恢复查词。光标静止时也可切换。在「仅按住 ⌥ 时悬停翻译」模式下，同时按住 **⌥⌘** 即可翻整行。整行直接使用所选翻译引擎，浮层按译文长度换行。
+[核心特性](#-核心特性) · [快捷键](#-快捷键一览) · [快速开始](#-快速开始) · [引擎与权限](#-引擎与权限设置) · [系统架构](#️-系统架构)
 
-按 **⌘⇧C** 或选择菜单中的「复制最近译文」，可复制最近显示的悬停译文、区域译文或定稿字幕译文。区域中的多个段落以换行分隔，复制成功后菜单栏短暂显示「已复制译文」。
+</div>
 
-按 **⌘⇧H** 或在菜单栏点击「悬停翻译英文单词」可切换开关。未授权时，可在「设置 → 通用与权限」打开辅助功能授权。混合或仅辅助功能模式开启期间，打开菜单、激活应用或等待约两秒即可自动复检。授权后会停止轮询。在「设置 → 悬停查词」中可将延迟调到 0.10–0.60 秒，也可开启「仅按住 ⌥ 时悬停翻译」。目标语言为 English 时跳过查词，框选区域期间暂停监听。
+---
 
-从菜单栏「设置…」旁打开「权限检测…」，可查看屏幕录制、辅助功能和语音识别的用途与授权状态，申请授权或打开对应的系统设置。窗口打开期间每两秒复检一次，切回应用或点击「重新检测」也会立即刷新。权限变化会同步更新悬停监听与菜单状态。
+## ✨ 核心特性
 
-**区域翻译**适合连续阅读多行文字。按 **⌘⇧T**，在一块显示器上拖出需要翻译的区域。译文可以覆盖原文，也可以放在选区旁的卡片里。再次按快捷键或选择「停止翻译」即可清除浮层。框选时按 Esc 取消。
+| 模块 | 能力详情 |
+| :--- | :--- |
+| **🖱️ 全局悬停即指即译** | 鼠标在浏览器、编辑器、PDF、图片或任意应用英文单词上停顿约 **0.22 秒**，自动弹出半透明淡入浮层，移开/点击/滚动即刻隐藏。<br>• **零录屏混合取词**：优先使用 `AXUIElement` 毫秒级直接读取控件文本（不亮录屏指示点），图片/视频/Canvas 自动回退高精度双语 Vision OCR。<br>• **程序员友好**：自动拆分 `camelCase` / `snake_case` 标识符（如 `HTTPRequestURL` → `HTTP request URL`）。<br>• **词典 + 整行双模式**：简体中文目标支持优先读取 macOS 内置英汉词典（展示音标与最多 3 条核心释义，自动过滤汉语拼音碰撞）；按住 **`⌘`** 即可就地翻译光标所在**整行英文**。 |
+| **📐 屏幕区域实时翻译** | 按 **`⌘⇧T`** 在任意显示器框选区域，支持 **原位覆盖原文** 与 **选区旁自适应卡片** 两种布局（自动选择四周剩余空间最大的一侧并防碰撞换行）。<br>• 持久 `SCStream` 帧序号去重 + `9×8` 差异哈希（dHash）+ 相邻行智能合并段落，静态画面接近 **0 CPU 占用**。 |
+| **🎧 系统音频双语字幕** | 直接采集 Mac 扬声器/耳机输出音频（自动排除本应用声音），通过 `SpeechAnalyzer`（macOS 26+）或本地设备端 `SFSpeechRecognizer` 实时流式转写，在屏幕底部悬浮展示最近 **3 条双语字幕**（灰色临时识别 + 高亮定稿译文）。 |
+| **🤖 本地离线 & 大模型双引擎** | • **Apple 本地离线翻译**：开箱即用，macOS 26+ 直接复用热 `TranslationSession` 会话。<br>• **OpenAI 兼容 / 本地 Ollama**：内置 **Ollama / OpenAI / DeepSeek** 一键预设与连接测速；API Key 独立保存在系统**钥匙串（Keychain）**，请求超时（12s）或异常时自动无缝回退至 Apple 本地翻译。 |
+| **⚡ 极致省电与防自捕获** | • **O(1) 双向链表缓存**：本地持久化最近 **5,000 条**译文（普通词忽略大小写共享缓存，全大写缩写如 `API` 独立保留）。<br>• **智能电源策略**：息屏、锁屏、合盖休眠或切离会话时自动挂起全部采集任务，唤醒后自动恢复；开启 macOS 低电量模式时自适应放宽采样间隔。<br>• **零自我翻译死循环**：所有浮层窗口均配置不抢焦点、鼠标点击穿透、`sharingType = .none` 并在 `SCContentFilter` 中显式排除本进程窗口。 |
 
-## 查词、引擎与字幕设置
+---
 
-- 悬停默认优先读取辅助功能文本。仅授权辅助功能时可在提供文字的控件上查词；另授予屏幕录制权限后，图片等位置可自动回退至 OCR。设置中也可单选其中一种方式。菜单可忽略当前前台应用，设置中可编辑 Bundle ID 列表及登录启动项。
-- 代码标识符会按词翻译，例如 `HTTPRequestURL` 会拆为 `HTTP request URL`。目标为简体中文时可优先使用系统英汉词典获取音标和最多三个释义。词典结果独立于机翻缓存，切换词典开关后再次查同一词即生效。词头须与查询词相符，词典不可用或发生拼音碰撞时使用当前翻译引擎。
-- 默认使用 Apple 本地翻译。在「设置 → 引擎与字幕」保存服务地址、模型及可选密钥，再切换到 OpenAI 兼容引擎。Ollama 默认地址为 `http://localhost:11434/v1`，默认模型为 `qwen2.5:7b`，须先在对应服务中安装或提供模型。API Key 按服务地址保存在钥匙串中。使用远程服务时，待翻译的文字会发送到该地址。请求超时（12 秒）或响应无效时回退 Apple 翻译。
-- 可以在「引擎与字幕」选用 Ollama 本地、OpenAI 或 DeepSeek 预设，再修改地址和模型。「测试连接」使用当前表单配置向服务发送 `hello`，显示译文与往返耗时，失败时显示错误。测试不保存表单。
-- 播放系统音频后，在菜单中选择「开启系统音频字幕」，按提示授权录屏和语音识别。音频源语言默认英语，另支持日语、韩语和简体中文。macOS 26 及以上优先使用 SpeechAnalyzer，首次使用可能需要下载语音模型；旧版路径需要支持所选语言的本地语音识别。屏幕底部显示最近三条字幕，临时原文为灰色，定稿后补上高亮译文。在菜单选择「停止系统音频字幕」结束采集。悬停、区域翻译或字幕任一活跃时，菜单栏图标全亮。
+## ⌨️ 快捷键一览
 
-## 性能与刷新行为
+| 快捷键 | 功能说明 |
+| :---: | :--- |
+| **`⌘ ⇧ T`** | 开始框选屏幕翻译区域 / 停止当前区域翻译 |
+| **`⌘ ⇧ H`** | 一键开启 / 关闭全局鼠标悬停查词 |
+| **`⌘ ⇧ C`** | 一键复制最近一次显示的译文（悬停 / 区域 / 定稿字幕通用） |
+| **按住 `⌘` 悬停** | 将悬停查词临时切换为翻译光标所在的**整行英文**（光标静止时按下也可即时切换） |
+| **按住 `⌥` 悬停** | 在设置中开启「仅按住 ⌥ 时悬停翻译」后的触发修饰键（同时按住 `⌥⌘` 翻整行） |
+| **`Esc`** | 取消正在进行的屏幕区域框选 |
 
-- 息屏、休眠、锁屏或切离用户会话时，应用会暂停区域监控、悬停监听和音频字幕。回到活动桌面后恢复原选区、字幕和悬停设置。低电量模式会将区域刷新间隔调至原来的 1.5 倍，最短 1 秒、最长 2.5 秒。字幕采集将附带的视频流限制为 0.1 fps，音频采样率保持 48 kHz。
-- 机翻缓存保留最近使用的 5000 条译文，按访问顺序淘汰。可在「设置 → 翻译缓存」查看当前条数和清空缓存。
-- OCR 取词时先在 420 × 104 pt 的截屏内检查光标附近的对比度。纯色区域跳过 OCR，有文字时使用 Vision 精确识别。整行模式使用横跨显示器的窄条截图。同一屏幕内，0.9 秒内移到上次识别出的邻词可直接查词。点击、滚动或切换前台应用会清除词框缓存。
-- 普通英文词忽略大小写共享译文，例如 `Example` 和 `example`。全大写缩写保留独立缓存，例如 `API` 和 `api`。
-- 悬停监听由鼠标和修饰键事件驱动，静止时无需定时查询 ⌥。悬停提示复用 AppKit 标签，区域译文复用同一个 SwiftUI 托管视图。
-- 区域翻译按刷新间隔从持久捕获流读取最近一帧。帧序号未变时跳过图像哈希与 OCR。流无法启动或尚无可用帧时自动使用单帧截图，停止选区会释放流。捕获过滤器按显示器和排除窗口集合复用约 8 秒。
-- 已安装的语言对可复用可用性检查结果，macOS 26 及以上还会复用翻译会话。翻译失败后，下次请求会重新检查该语言对。
+---
 
-## 构建和运行
+## 🚀 快速开始
 
-部署目标为 macOS 15。开发机使用 Apple Silicon、Swift 6.4.2 和 macOS 27.2 SDK。构建需包含 macOS 26 翻译接口的 SDK。仓库采用 Swift Package Manager。
+### 环境要求
+- **系统**：macOS 15.0+（推荐 macOS 26+ 以获得直接 `TranslationSession` 与 `SpeechAnalyzer` 最佳体验）
+- **芯片与工具链**：Apple Silicon (`arm64`)，Xcode / Swift 6 工具链（采用纯 **Swift Package Manager** 构建，零第三方依赖）
 
-```sh
-# 本机完整 Xcode 工具链带有 Swift Testing 宏插件，仅影响当前终端
+### 一键启动（最简单）
+直接双击仓库根目录的 **`启动 Transter.command`**，或在终端执行：
+
+```bash
+git clone https://github.com/PoetHeart/transter.git
+cd transter
+./"启动 Transter.command"
+```
+> 首次运行或源码有更新时会自动完成 Release 编译打包并启动；若已有旧进程在运行，检测到新包会自动平滑重启。
+
+### 常用开发与安装命令
+
+```bash
+# 使用完整 Xcode 工具链编译与运行全部单元测试（56 项）
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build
 swift test
-./"启动 Transter.command"
-```
 
-仅打包可运行 `./scripts/build_app.sh`，产物为 `build/Transter.app`（`CFBundleVersion` 自动按 Git 提交数递增）。日常启动直接双击或运行项目根目录的 `启动 Transter.command`（首次运行或代码变更时会自动构建，已有更新的构建时会自动重启旧进程）。
-
-如需安装到「应用程序」，运行 `./scripts/install_app.sh`，它会构建并同步到 `/Applications/Transter.app`。构建包使用深海蓝至靛紫渐变的「A / 文」双语叠卡图标，打包后会更新应用包时间戳以刷新 Finder 图标。菜单底部和设置窗口底部均显示「制作者：evan wei」。
-
-## 首次翻译
-
-1. 从菜单栏选择「选择区域翻译」。按系统提示，在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」（部分版本称「屏幕录制」）中启用 Transter，退出并重新打开。
-2. 框选文字。Vision 在本机识别文字，Apple Translation 使用系统语言包翻译。首次使用受支持的语言组合时，在系统窗口中确认下载。取消下载后，可以重新框选再试。录制权限和语言包是两个独立的步骤。
-3. 在「设置…」中选择目标语言、刷新间隔、覆盖或卡片、字号和背景不透明度。「外观」中的字号和背景不透明度同时作用于悬停浮层与当前选区，修改后立即保存。出现问题时查看菜单中的状态提示。
-
-## 为本机构建使用固定签名
-
-临时签名会随二进制内容变化，重编后系统可能再次要求授权。可按以下步骤建立稳定的本地签名身份。
-
-1. 打开「钥匙串访问」，选择登录钥匙串。在应用菜单中选择「证书助理 → 创建证书…」。
-2. 名称填 `Transter Dev`，身份类型选「自签名根证书」，证书类型选「代码签名」。创建后确认「我的证书」中包含该证书及其私钥。如身份未列为有效，在证书的「信任」中将代码签名用途设为始终信任。
-3. 运行以下命令。第一行应列出有效的 `Transter Dev`，打包脚本随后会自动选用它。首次更换签名后可能需要重新授权。
-
-```sh
-security find-identity -v -p codesigning
+# 仅构建打包 build/Transter.app（自动生成图标并按 Git 提交数递增 CFBundleVersion）
 ./scripts/build_app.sh
-codesign --display --verbose=4 build/Transter.app
-codesign --verify --deep --strict build/Transter.app
+
+# 构建并安装到 /Applications/Transter.app（支持 Spotlight 聚焦启动与更稳定的开机自启）
+./scripts/install_app.sh
 ```
 
-## 运行边界
+---
 
-- 每次监控一块屏幕上的一个矩形。每轮依次读取图像、识别变化的文字并翻译，实际刷新时间包含处理耗时。9×8 差异哈希会忽略轻微变化，大选区中的小文字更新可能漏检，可缩小选区。
-- 语言识别受短句、专名和混合语言影响。翻译支持范围取决于系统语言包。macOS 26 及以上直接使用已安装的翻译会话，macOS 15 使用 SwiftUI 会话。两条路径均需在对应系统上人工验收。
-- 截图和识别结果在内存中处理。最近 5000 条翻译缓存（含原文）保存在 `~/Library/Application Support/Transter/translation_cache.json`。设置保存在 UserDefaults。浮层允许鼠标穿透，长译文在有限空间内可能显示不全。
+## ⚙️ 引擎与权限设置
 
-架构说明见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)，逐阶段结果和人工核验清单见 [实施记录](docs/PROGRESS.md)。
+### 1. 权限引导与实时检测
+点击菜单栏右上角的**「A / 文」双语叠卡图标 →「权限检测…」**，可在一个窗口内实时查看并跳转配置全部权限：
+
+| 权限项 | 适用功能 | 说明 |
+| :--- | :--- | :--- |
+| **辅助功能** | 悬停无录屏极速取词 | 仅使用「辅助功能」即可在绝大多数原生应用、浏览器与编辑器中悬停查词，不触发系统录屏指示图标。 |
+| **屏幕录制** | 区域翻译 / 图片 OCR 兜底 / 系统音频采集 | 首次开启后需按提示重启一次应用生效。 |
+| **语音识别** | 系统音频实时双语字幕 | 搭配本地语音模型将系统声音实时转写为文字。 |
+
+> **Apple 离线语言包**：首次使用某组语言翻译时，系统会自动弹出离线语言包下载确认；下载完成后全程本机离线运行。
+
+### 2. 配置本地 Ollama 或云端大模型
+打开**「设置… → 引擎与字幕」**：
+1. 点击「服务预设」可快速填入 **Ollama 本地**（默认 `http://localhost:11434/v1` · `qwen2.5:7b`）、**OpenAI** 或 **DeepSeek**；
+2. 填写可选的 API Key（按服务地址加密存储在 macOS 钥匙串中，不写入配置文件）；
+3. 点击 **「测试连接」** 验证返回译文与往返毫秒耗时，确认无误后保存并将引擎切换为「OpenAI 兼容 / Ollama」。
+
+<details>
+<summary><b>🔐 可选：创建本地固定签名证书（避免重编后重复授权屏幕录制）</b></summary>
+
+macOS 的屏幕录制与辅助功能授权绑定应用代码签名。默认临时签名（ad-hoc）在每次重新编译后哈希会变化；如需反复本地开发构建，建议创建一次固定证书：
+
+1. 打开 **钥匙串访问（Keychain Access）** → 选中「登录」钥匙串 → 菜单栏选择 **证书助理 → 创建证书…**。
+2. 名称填写 **`Transter Dev`**，身份类型选「自签名根证书」，证书类型选「**代码签名**」并创建（如提示未受信任，双击证书在「信任」中将代码签名设为「始终信任」）。
+3. 重新打包后脚本会自动识别并使用 `Transter Dev` 签名：
+   ```bash
+   security find-identity -v -p codesigning
+   ./scripts/build_app.sh
+   codesign --verify --deep --strict build/Transter.app
+   ```
+
+</details>
+
+---
+
+## 🏗️ 系统架构
+
+项目采用严格的 Swift 6 并发模型与三层目标隔离设计，核心领域层不依赖任何系统 UI 或硬件采集框架，便于在无 GUI 环境下高速运行全量单元测试：
+
+```mermaid
+flowchart TB
+    subgraph App["Transter（Executable · 菜单栏与浮层 UI）"]
+        Coordinator["AppCoordinator"] --> HC["HoverController"]
+        Coordinator --> RC["RegionController"]
+        Coordinator --> SC["SubtitleController"]
+    end
+
+    subgraph Platform["TransterPlatform（macOS 系统框架适配层）"]
+        AX["AccessibilityWordReader<br/>(AXUIElement)"]
+        SCK["ScreenCapturer / RegionStreamCapture<br/>SystemAudioCapture (ScreenCaptureKit)"]
+        OCR["TextRecognizer<br/>(Vision 中英双语)"]
+        Trans["AppleTranslator / LLMTranslator<br/>SystemDictionaryLookup / KeychainStore"]
+        Speech["AppleSpeechTranscriber<br/>(SpeechAnalyzer / SFSpeechRecognizer)"]
+    end
+
+    subgraph Core["TransterCore（纯逻辑 · 协议 · 布局数学 · O(1) 缓存 · 管线）"]
+        HE["HoverWordEngine"]
+        RP["LiveRegionPipeline"]
+        AP["LiveAudioSubtitlePipeline"]
+        Cache["TranslationCache (5000 LRU)"]
+    end
+
+    HC & RC & SC --> Platform
+    HC --> HE
+    RC --> RP
+    SC --> AP
+    Platform --> Core
+    HE & RP & AP --> Cache
+```
+
+- 详细分层与目录说明：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 阶段验收记录与桌面核验清单：[docs/PROGRESS.md](docs/PROGRESS.md)
+- 历史阶段演进归档：[docs/history/PLAN_PHASES_1_18.md](docs/history/PLAN_PHASES_1_18.md)
+
+---
+
+<div align="center">
+
+制作者：**evan wei**
+
+</div>

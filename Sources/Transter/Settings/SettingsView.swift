@@ -4,7 +4,7 @@ import TransterPlatform
 
 struct SettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
-    private var values: Binding<AppSettings> { Binding(get: { coordinator.preferences }, set: coordinator.apply) }
+    private var values: Binding<AppSettings> { Binding(get: { coordinator.preferences }, set: { coordinator.apply($0) }) }
     @State private var cacheCount = 0
     @State private var bundleID = ""
     @StateObject private var login = LaunchAtLoginManager()
@@ -78,7 +78,7 @@ struct SettingsView: View {
                 Button("辅助功能授权…") {
                     if !PermissionManager.requestAccessibilityPermission() { PermissionManager.openAccessibilitySettings() }
                 }
-                Toggle("登录时自动启动", isOn: Binding(get: { login.enabled }, set: login.set))
+                Toggle("登录时自动启动", isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
                     .onAppear { login.refresh() }
                 if let message = login.message { Text(message) }
             }
@@ -94,7 +94,7 @@ private struct EngineSettings: View {
     @State private var key = ""
     @State private var testing = false
     @State private var message = ""
-    private var values: Binding<AppSettings> { Binding(get: { coordinator.preferences }, set: coordinator.apply) }
+    private var values: Binding<AppSettings> { Binding(get: { coordinator.preferences }, set: { coordinator.apply($0) }) }
     var body: some View {
         Form {
             Picker("翻译引擎", selection: values.useLLM) {
