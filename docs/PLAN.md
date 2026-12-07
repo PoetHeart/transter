@@ -480,7 +480,24 @@ public protocol Translator: Sendable {
     4. 更新受影响的原测试（如不再依赖 `.fast` 吞错字路径，保留空白预检、空间缓存、大小写归一等性能测试全部通过）。
   - 运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过（零警告零错误），运行 `./scripts/build_app.sh`、`plutil -lint`、`codesign --verify --deep --strict build/Transter.app`，更新 `docs/PROGRESS.md`，提交 `fix(phase-16): improve hover OCR accuracy, bilingual filtering, and hit-testing`。
 
+### 阶段 17：精制 macOS 应用图标 + 权限检测入口 + 制作者署名
+- **17.1 精制 macOS HIG 应用图标（`scripts/generate_app_icon.swift` + `Resources/AppIcon.icns`）**
+  - 按 Apple macOS App Icon HIG 比例重绘应用图标：1024×1024 画布内居中 `824×824` 圆角矩形（圆角约 185 px），带柔和底部投影、深海蓝至靛紫精致渐变、顶部细微高光描边，以及居中立体的双语叠卡 `A / 文` 矢量图形（后卡略淡、前卡微亮更有层次感）。
+  - 使用系统 `iconutil -c icns` 重新生成完整多尺寸 `Resources/AppIcon.icns`；在 `scripts/build_app.sh` 打包末尾执行 `touch "$app"` 触发 Finder 刷新图标缓存。
+- **17.2 菜单栏「设置…」旁新增「权限检测…」与独立检测窗口**
+  - 在 `StatusBarController` 的菜单中紧邻「设置…」增加「权限检测…」，点击弹出独立的 `PermissionCheckWindow`（SwiftUI `PermissionCheckView`）。
+  - 封装可测试的状态模型 `PermissionSnapshot`（含屏幕录制、辅助功能、语音识别 3 项状态与文案），窗口内实时展示每项的授权徽章（已授权 / 未授权 / 待申请）、用途说明及对应的一键「申请授权 / 打开系统设置」按钮（语音识别接入 `SFSpeechRecognizer.authorizationStatus()` / `requestAuthorization` 与 `x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition`）。
+  - 提供「重新检测」按钮，并在窗口显示或切回应用时自动刷新，检测到新授权后自动触发 `AppCoordinator` 刷新悬停与菜单状态。
+- **17.3 最下面增加「制作者：evan wei」**
+  - 在菜单栏菜单最底部（「退出 Transter」下方，加分隔线）新增只读署名项 `制作者：evan wei`。
+  - 在设置窗口最底部同样展示简洁浅色页脚 `制作者：evan wei`。
+- **自动验收**：
+  - 补充单元测试覆盖 `PermissionSnapshot` 状态与菜单/权限逻辑；
+  - 运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过（零警告零错误）；
+  - 重新生成 `Resources/AppIcon.icns`，运行 `./scripts/build_app.sh`、`plutil -lint`、`codesign --verify --deep --strict build/Transter.app` 全部通过；
+  - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 `feat(phase-17): refined macOS HIG app icon, permission checker, and author credit`。
+
 ---
 
 ## 4. 全部规划状态
-阶段 1–16 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词、V2（大模型引擎 + 系统音频字幕）、体验打磨与识别准确率修复。
+阶段 1–17 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词、V2（大模型引擎 + 系统音频字幕）、体验打磨、识别准确率修复与应用图标/权限检测/署名。
