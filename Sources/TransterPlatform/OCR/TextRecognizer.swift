@@ -21,41 +21,16 @@ public actor TextRecognizer: TextRecognizing {
 extension TextRecognizer: WordRecognizing {
     public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity = .word) throws -> [RecognizedWord] {
         let handler = VNImageRequestHandler(cgImage: Self.hoverImage(image.cgImage, regionSize: regionSize))
-        func observations(languages: [String]) throws -> [VNRecognizedTextObservation] {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLanguages = languages
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            request.automaticallyDetectsLanguage = true
-            try handler.perform([request])
-            return request.results ?? []
-        }
-        let primary = try observations(languages: ["en-US", "zh-Hans"])
-        // English-first Vision can give equally confident, conflicting Latin readings of Han glyphs.
-        // Consult the Chinese-first model only for ambiguous crops, preserving unambiguous lines.
-        let ambiguous = primary.filter { observation in
-            let candidates = observation.topCandidates(2)
-            return candidates.count == 2 && candidates[0].string != candidates[1].string
-        }
-        var corrected: [UUID: VNRecognizedText] = [:]
-        if !ambiguous.isEmpty, let alternate = try? observations(languages: ["zh-Hans", "en-US"]) {
-            for observation in alternate {
-                guard let candidate = observation.topCandidates(1).first, candidate.confidence >= 0.45,
-                      candidate.string.range(of: #"\p{Han}"#, options: .regularExpression) != nil else { continue }
-                // Different models may split a line differently. Only substitute a matching full line.
-                let bounds = observation.boundingBox
-                if let original = ambiguous.first(where: { line in
-                    let overlap = bounds.intersection(line.boundingBox)
-                    let union = bounds.union(line.boundingBox)
-                    return !overlap.isEmpty && overlap.width * overlap.height >= 0.7 * union.width * union.height
-                }) {
-                    corrected[original.uuid] = candidate
-                }
-            }
-        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        request.automaticallyDetectsLanguage = true
+        try handler.perform([request])
+        let primary = request.results ?? []
         var words: [RecognizedWord] = []
         for observation in primary {
-            guard let best = corrected[observation.uuid] ?? observation.topCandidates(1).first else { continue }
+            guard let best = observation.topCandidates(1).first else { continue }
             let text = best.string
             if granularity == .line {
                 if best.confidence >= 0.45, AXWordLocator.isEnglishLine(text) {
