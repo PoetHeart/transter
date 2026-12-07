@@ -16,7 +16,7 @@
 - [x] **Phase 14**: V2 — OpenAI-compatible / Ollama `LLMTranslator` (Keychain API key + Apple fallback) & live system audio bilingual subtitles (`SCStream` + `SpeechAnalyzer`/`SFSpeechRecognizer`)
 - [x] **Phase 15**: Polish & bugfixes (styled hover tooltip, auto permission recheck, subtitle icon state, improved dictionary & cache isolation, grouped settings + LLM connection test, custom `AppIcon.icns`, smart-restart launcher & install script)
 - [x] **Phase 16**: Recognition accuracy fixes (accurate bilingual OCR with language correction, 2x upscaling for low-DPI crops, confidence & noise filtering, strict-then-edge hit-testing, AX tolerance & space-change cache invalidation)
-- [ ] **Phase 17**: Refined macOS HIG `AppIcon.icns`, menu bar「权限检测…」window next to Settings, and「制作者：evan wei」footer credit
+- [x] **Phase 17**: Refined macOS HIG `AppIcon.icns`, menu bar「权限检测…」window next to Settings, and「制作者：evan wei」footer credit
 
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
@@ -92,6 +92,13 @@
 - 使用完整 Xcode 工具链完成 Debug 构建和全量 44 项测试，零编译警告、零错误。覆盖相邻长短词及空隙命中、置信度边界、低分辨率混排、缓存到期与主动失效，原有空白预检及大小写缓存测试通过。
 - Release 构建无编译警告。`./scripts/build_app.sh` 成功，包内可执行文件与图标已核验，`plutil -lint` 和 `codesign --verify --deep --strict` 通过。本机缺少 Transter Dev 证书，打包脚本按项目约定输出临时签名警告并使用 ad-hoc 签名。
 
+### 阶段 17 · 2026-12-07
+
+- 在 1024 × 1024 透明画布上绘制居中的 824 × 824 圆角底板，半径 185 px，叠加底部投影、蓝紫渐变、顶部高光与双色「A / 文」卡片。已用 iconutil 生成 ICNS 并反向解包核对十个尺寸条目。打包脚本签名后更新应用包时间戳。
+- 菜单「设置…」旁新增独立的「权限检测…」窗口。打开窗口、切回应用、点击「重新检测」时读取三项系统状态，开窗期间每两秒复检，关闭后停止。状态变化触发悬停和菜单复检。「退出 Transter」下方及设置两页共用的底部均展示制作者署名。
+- 完整 Xcode 下 SwiftPM Debug 和 Release 构建无编译警告、无错误。47 项测试全部通过，新增 3 项覆盖三种权限的徽章、各悬停模式的授权组合，以及授权和撤权时的刷新回调。
+- 打包成功，包内图标与源文件逐字节一致，可执行文件、Info.plist 及严格深度签名验证通过。本机缺少 Transter Dev 证书，打包脚本按项目约定输出临时签名警告并使用 ad-hoc 签名。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
@@ -117,3 +124,5 @@
 - [ ] 阶段 15：在系统设置勾选辅助功能后切回桌面，核对自动恢复悬停。调大字号并改变透明度，检查跨屏换行；仅开启字幕时检查菜单图标。使用实际服务测试预设与连接反馈，在 Finder 查看应用图标、双击启动器验证旧进程退出。
 
 - [ ] 阶段 16：在 1× 外接屏上悬停中英混排小字及相邻长短词，核对词框边缘与 AX 取词；在同一光标位置切换 Space、切窗及拖拽，确认旧释义及时消失。
+
+- [ ] 阶段 17：在 Finder 核对新图标，在菜单和设置两个标签页核对底部署名。在检测窗口逐项申请授权或打开系统设置，切回应用后检查徽章、悬停监听及菜单图标，关闭再打开窗口复核状态。

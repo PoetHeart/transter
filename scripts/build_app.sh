@@ -20,3 +20,4 @@ else
   printf '\033[33m未找到 Transter Dev，将使用临时签名。可在钥匙串访问的证书助理中创建同名代码签名证书。\033[0m\n' >&2
 fi
 codesign --force --deep --sign "$identity" --entitlements Resources/Transter.entitlements "$app"
+touch "$app"

@@ -128,6 +128,9 @@ final class AppCoordinator: NSObject, ObservableObject {
         refreshStatus()
         status.message(nil)
     }
+    private lazy var permissionWindow = PermissionCheckWindow { [weak self] in self?.recheckHoverPermission() }
+    @objc func checkPermissions() { permissionWindow.show() }
+
     @objc func settings() {
         if settingsWindow == nil {
             let view = SettingsView(coordinator: self)
@@ -161,11 +164,8 @@ final class AppCoordinator: NSObject, ObservableObject {
     }
 
     private var hoverPermitted: Bool {
-        switch preferences.hoverCaptureMode {
-        case .hybrid: PermissionManager.hasAccessibilityPermission() || PermissionManager.hasScreenRecordingPermission()
-        case .accessibilityOnly: PermissionManager.hasAccessibilityPermission()
-        case .ocrOnly: PermissionManager.hasScreenRecordingPermission()
-        }
+        preferences.hoverCaptureMode.permitsHover(screen: PermissionManager.hasScreenRecordingPermission(),
+                                                  accessibility: PermissionManager.hasAccessibilityPermission())
     }
     private var permissionPoll: Task<Void, Never>?
 

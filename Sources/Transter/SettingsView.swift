@@ -10,7 +10,11 @@ struct SettingsView: View {
         TabView {
             general.tabItem { Text("翻译与悬停") }
             EngineSettings(coordinator: coordinator).tabItem { Text("引擎与字幕") }
-        }.frame(minWidth: 520, idealWidth: 600, minHeight: 530, idealHeight: 620)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Text("制作者：evan wei").font(.caption).foregroundStyle(.secondary).padding(.bottom, 8)
+        }
+        .frame(minWidth: 520, idealWidth: 600, minHeight: 530, idealHeight: 620)
     }
     private var general: some View {
         Form {

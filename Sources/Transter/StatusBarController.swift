@@ -73,7 +73,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(feedback)
         menu.addItem(.separator())
         menu.addItem(withTitle: "设置…", action: #selector(target.settings), keyEquivalent: ",").target = target
+        menu.addItem(withTitle: "权限检测…", action: #selector(target.checkPermissions), keyEquivalent: "").target = target
         menu.addItem(withTitle: "退出 Transter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "制作者：evan wei", action: nil, keyEquivalent: "").isEnabled = false
         item.menu = menu
     }
 }

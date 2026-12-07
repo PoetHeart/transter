@@ -1,4 +1,6 @@
 import AppKit
+import Speech
+import TransterCore
 
 @MainActor
 enum PermissionManager {
@@ -16,6 +18,30 @@ enum PermissionManager {
     static func openScreenRecordingSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    static func snapshot() -> PermissionSnapshot {
+        PermissionSnapshot(screen: hasScreenRecordingPermission(), accessibility: hasAccessibilityPermission(),
+                           speech: SFSpeechRecognizer.authorizationStatus())
+    }
+
+    static func performAction(for permission: CheckedPermission) async {
+        switch permission {
+        case .screen:
+            if !hasScreenRecordingPermission(), requestScreenRecordingPermission() { return }
+            openScreenRecordingSettings()
+        case .accessibility:
+            if !hasAccessibilityPermission(), requestAccessibilityPermission() { return }
+            openAccessibilitySettings()
+        case .speech:
+            if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+                await withCheckedContinuation { continuation in
+                    SFSpeechRecognizer.requestAuthorization { _ in continuation.resume() }
+                }
+            } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition") {
+                NSWorkspace.shared.open(url)
+            }
         }
     }
 
