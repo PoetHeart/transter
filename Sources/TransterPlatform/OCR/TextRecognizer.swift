@@ -22,10 +22,10 @@ extension TextRecognizer: WordRecognizing {
     public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity = .word) throws -> [RecognizedWord] {
         let handler = VNImageRequestHandler(cgImage: Self.hoverImage(image.cgImage, regionSize: regionSize))
         let request = VNRecognizeTextRequest()
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.recognitionLanguages = granularity == .line ? ["en-US", "zh-Hans"] : ["zh-Hans", "en-US"]
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = false
+        request.automaticallyDetectsLanguage = granularity == .line
         try handler.perform([request])
         let primary = request.results ?? []
         var words: [RecognizedWord] = []
