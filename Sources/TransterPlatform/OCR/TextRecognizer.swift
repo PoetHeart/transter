@@ -8,6 +8,7 @@ public actor TextRecognizer: TextRecognizing {
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = true
+        if ProcessInfo.processInfo.environment["CI"] == "true" { request.usesCPUOnly = true }
         try VNImageRequestHandler(cgImage: image.cgImage).perform([request])
         return (request.results ?? []).compactMap { observation in
             guard let best = observation.topCandidates(1).first, best.confidence >= 0.25 else { return nil }
@@ -26,6 +27,7 @@ extension TextRecognizer: WordRecognizing {
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = true
+        if ProcessInfo.processInfo.environment["CI"] == "true" { request.usesCPUOnly = true }
         try handler.perform([request])
         let primary = request.results ?? []
         var words: [RecognizedWord] = []

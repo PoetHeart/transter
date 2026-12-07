@@ -19,4 +19,5 @@ jobs:
       - name: Build
         run: swift build
       - name: Test
-        run: swift test
+        timeout-minutes: 5
+        run: swift test --no-parallel
