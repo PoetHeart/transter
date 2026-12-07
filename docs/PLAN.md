@@ -459,7 +459,28 @@ public protocol Translator: Sendable {
   - `./scripts/build_app.sh` 成功，核验 `build/Transter.app/Contents/Resources/AppIcon.icns` 存在且非空、`plutil -lint` 与 `codesign --verify --deep --strict build/Transter.app` 通过、`bash -n` 校验所有脚本通过。
   - 更新 `docs/PROGRESS.md` 与 `README.md`，提交 `feat(phase-15): polish hover UI, auto-recheck permissions, app icon, and launcher`。
 
+### 阶段 16：悬停与 OCR 识别准确率专项修复
+- **目标**：解决用户反馈的“有时识别错误”问题，重点消除 `.fast` 无纠错错字、中英混排/图标误识、长短词相邻抢命中、小字号/1x 屏失真以及切屏空间缓存滞后。
+- **16.1 高精度中英双语 OCR + 置信度与噪音过滤（`TextRecognizer.swift`、`HoverWordLookup.swift`）**
+  - 悬停词级 OCR 改用 `recognitionLevel = .accurate` + `usesLanguageCorrection = true`（彻底去掉会吞掉错字、不回退 `.accurate` 的无纠错 `.fast` 主路径；保持或调整 `WordRecognizing` 接口清晰简洁）。
+  - `recognitionLanguages = ["en-US", "zh-Hans"]` 且 `automaticallyDetectsLanguage = true`，让中文字符按中文识别并被 `EnglishWordExtractor` 过滤，避免把汉字笔画强行硬解码为 `II` / `ll` / `rn` 等错误英文。
+  - 词级识别最低置信度从 `0.25` 提高到 `0.45`；增加轻量噪音过滤（如 2 字母纯相同字母噪音 `ll`、`ii`、`II`、低置信度 2 字母短串要求更高置信度 `>= 0.65`）。
+  - **低分辨率小图自动 2× 高质量放大**：当 `CGImage` 相对 `regionSize` 的实际像素缩放比 `< 1.8`（如 1x 外接屏或低 DPI 画面）时，使用 `CGContext.interpolationQuality = .high` 放大至 `2x` 再送 Vision 识别（输出坐标依然按 `regionSize` 归一化不变）。
+- **16.2 修复 `HoverWordHitTester` 长词旁短词抢命中 Bug**
+  - 第一轮：优先严格匹配 `rect.contains(cursor)`（不膨胀）；若多框重叠，选面积更小或离中心更近者。确保光标在 `to architecture` 的 `a` 字母上必中 `architecture`，绝不被旁边短词 `to` 抢走。
+  - 第二轮：仅当无严格命中时，才用小容差 `rect.insetBy(dx: -3, dy: -3).contains(cursor)`，且按**点到矩形边界的最短欧氏距离**（而非到 `midX` 的中心距离）选最近词。
+- **16.3 AX 容差与空间缓存及时失效**
+  - `AccessibilityWordReader` 对 `kAXBoundsForRangeParameterizedAttribute` 的命中判断增加 `1.5–2 pt` 容差（`bounds.insetBy(dx: -2, dy: -2).contains(position)`），减少因亚像素取整导致有效 AX 词误回退。
+  - 空间缓存 TTL 适当收紧至 `0.9s`，并在 `HoverMonitor` 中补充监听 `NSWorkspace.activeSpaceDidChangeNotification`、`NSApplication.didResignActiveNotification` 与鼠标拖拽事件（`.leftMouseDragged`），切换桌面/窗口/拖拽时立即清空空间缓存。
+- **自动验收**：
+  - 补充单元测试覆盖：
+    1. `to architecture` 相邻长短词命中回归测试（光标在长词左侧边缘必中长词，空隙处按边框距离命中）；
+    2. 真实 Vision 中英混排 + 小号 1x 图片识别测试（`"设置 Settings client modern 翻译"`：三个英文词准确无误，悬停在 `"设置"` / `"翻译"` 上返回 `nil`）；
+    3. 噪音与低置信度过滤测试；
+    4. 更新受影响的原测试（如不再依赖 `.fast` 吞错字路径，保留空白预检、空间缓存、大小写归一等性能测试全部通过）。
+  - 运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 全部通过（零警告零错误），运行 `./scripts/build_app.sh`、`plutil -lint`、`codesign --verify --deep --strict build/Transter.app`，更新 `docs/PROGRESS.md`，提交 `fix(phase-16): improve hover OCR accuracy, bilingual filtering, and hit-testing`。
+
 ---
 
 ## 4. 全部规划状态
-阶段 1–15 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词、V2（大模型引擎 + 系统音频字幕）与体验打磨。
+阶段 1–16 已覆盖 MVP、全局悬停、性能优化、离线词典、AX 混合取词、V2（大模型引擎 + 系统音频字幕）、体验打磨与识别准确率修复。
