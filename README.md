@@ -22,6 +22,7 @@
   &nbsp;·&nbsp; <a href="#️-引擎与权限设置">引擎与权限</a>
   &nbsp;·&nbsp; <a href="#️-系统架构">系统架构</a>
   &nbsp;·&nbsp; <a href="https://github.com/PoetHeart/transter/issues">反馈问题</a>
+  &nbsp;·&nbsp; <a href="https://poetheart.github.io/#transter">作者主站</a>
 </p>
 
 </div>
@@ -181,6 +182,6 @@ flowchart TB
 
 <div align="center">
 
-制作者：**[Evan Wei](https://github.com/PoetHeart)** · 基于 [MIT License](LICENSE) 开源
+制作者：**[Evan Wei](https://poetheart.github.io)**（[GitHub @PoetHeart](https://github.com/PoetHeart)） · 基于 [MIT License](LICENSE) 开源
 
 </div>

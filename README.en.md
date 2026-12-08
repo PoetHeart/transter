@@ -22,6 +22,7 @@
   &nbsp;·&nbsp; <a href="#️-permissions--translation-engines">Engines &amp; Permissions</a>
   &nbsp;·&nbsp; <a href="#️-architecture">Architecture</a>
   &nbsp;·&nbsp; <a href="https://github.com/PoetHeart/transter/issues">Feedback</a>
+  &nbsp;·&nbsp; <a href="https://poetheart.github.io/#transter">Author Site</a>
 </p>
 
 </div>
@@ -180,6 +181,6 @@ flowchart TB
 
 <div align="center">
 
-Crafted by **[Evan Wei](https://github.com/PoetHeart)** · Released under the [MIT License](LICENSE)
+Crafted by **[Evan Wei](https://poetheart.github.io)** ([GitHub @PoetHeart](https://github.com/PoetHeart)) · Released under the [MIT License](LICENSE)
 
 </div>
