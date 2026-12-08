@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="340" viewBox="0 0 1100 340" role="img" aria-labelledby="title desc">
+  <title id="title">Transter — macOS 菜单栏实时屏幕与系统音频翻译工具</title>
+  <desc id="desc">Illustration of Transter on macOS showing hover word lookup tooltip, dashed live screen-region translation overlay, and bottom bilingual system-audio subtitles.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0.45">
+      <stop offset="0" stop-color="#091526"/>
+      <stop offset="0.52" stop-color="#132647"/>
+      <stop offset="1" stop-color="#2C1F57"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.74" cy="0.48" r="0.48">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="0.6" stop-color="#6366F1" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#091526" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="iconTile" x1="0.15" y1="0.05" x2="0.88" y2="0.95">
+      <stop offset="0" stop-color="#0A527A"/>
+      <stop offset="0.52" stop-color="#1A306B"/>
+      <stop offset="1" stop-color="#4F2E8F"/>
+    </linearGradient>
+    <linearGradient id="wallpaper" x1="0" y1="0" x2="0.95" y2="1">
+      <stop offset="0" stop-color="#1B4B72"/>
+      <stop offset="0.5" stop-color="#223564"/>
+      <stop offset="1" stop-color="#3B2B6E"/>
+    </linearGradient>
+    <linearGradient id="wave1" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#5EEAD4" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#3B82F6" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="wave2" x1="0.3" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#A78BFA" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#1E1B4B" stop-opacity="0.55"/>
+    </linearGradient>
+    <clipPath id="cardClip">
+      <rect width="1100" height="340" rx="22"/>
+    </clipPath>
+    <clipPath id="screenClip">
+      <rect x="525" y="39" width="538" height="315" rx="15"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="1100" height="340" fill="url(#bg)"/>
+    <rect width="1100" height="340" fill="url(#glow)"/>
+
+    <!-- Left column: Brand identity & capabilities -->
+    <g transform="translate(52, 46)">
+      <!-- Mini stacked A / 文 app icon -->
+      <rect x="0" y="0" width="38" height="38" rx="9" fill="url(#iconTile)" stroke="#7DD3FC" stroke-opacity="0.35" stroke-width="1"/>
+      <rect x="6" y="6" width="17" height="16" rx="3.5" fill="#A6CCFF"/>
+      <text x="14.5" y="18.2" text-anchor="middle" fill="#1E3366" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="11.5" font-weight="700">A</text>
+      <rect x="15" y="15" width="17" height="16" rx="3.5" fill="#F8FBFF"/>
+      <text x="23.5" y="27.2" text-anchor="middle" fill="#1E3366" font-family="'PingFang SC', 'Hiragino Sans GB', -apple-system, sans-serif" font-size="11" font-weight="600">文</text>
+
+      <text x="50" y="24" fill="#7DD3FC" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="600" letter-spacing="2.2">macOS 15+  ·  APPLE SILICON</text>
+    </g>
+
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', Arial, sans-serif">
+      <text x="49" y="160" fill="#F8FAFC" font-size="76" font-weight="700" letter-spacing="-3">Transter</text>
+      <text x="53" y="200" fill="#CBD5E1" font-size="20.5" font-weight="500">菜单栏实时屏幕与系统音频翻译工具</text>
+
+      <!-- 3 Capability Pills -->
+      <g transform="translate(53, 224)" font-size="13" font-weight="500">
+        <rect x="0" y="0" width="126" height="30" rx="15" fill="#0F172A" fill-opacity="0.62" stroke="#38BDF8" stroke-opacity="0.45"/>
+        <circle cx="17" cy="15" r="4" fill="#38BDF8"/>
+        <text x="30" y="19.5" fill="#E0F2FE">悬停即指即译</text>
+
+        <rect x="136" y="0" width="126" height="30" rx="15" fill="#0F172A" fill-opacity="0.62" stroke="#A78BFA" stroke-opacity="0.45"/>
+        <circle cx="153" cy="15" r="4" fill="#A78BFA"/>
+        <text x="166" y="19.5" fill="#EDE9FE">区域实时覆盖</text>
+
+        <rect x="272" y="0" width="126" height="30" rx="15" fill="#0F172A" fill-opacity="0.62" stroke="#FACC15" stroke-opacity="0.45"/>
+        <circle cx="289" cy="15" r="4" fill="#FACC15"/>
+        <text x="302" y="19.5" fill="#FEF9C3">系统音频字幕</text>
+      </g>
+
+      <text x="54" y="292" fill="#94A3B8" font-size="13.5" letter-spacing="0.2">Swift 6  ·  Zero 3rd-Party Deps  ·  On-Device &amp; Ollama</text>
+    </g>
+
+    <!-- Right column: Stylized Mac Display -->
+    <rect x="514" y="28" width="560" height="336" rx="25" fill="#0B0F19" stroke="#94A3B8" stroke-opacity="0.42" stroke-width="2"/>
+
+    <g clip-path="url(#screenClip)" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', Arial, sans-serif">
+      <!-- Desktop wallpaper -->
+      <rect x="525" y="39" width="538" height="315" fill="url(#wallpaper)"/>
+      <path d="M525 196 Q655 148 780 188 T1063 136 V354 H525 Z" fill="url(#wave1)"/>
+      <path d="M525 245 Q685 185 835 228 T1063 190 V354 H525 Z" fill="url(#wave2)"/>
+
+      <!-- Top macOS Menu Bar -->
+      <rect x="525" y="39" width="538" height="22" fill="#090D16" fill-opacity="0.58"/>
+      <text x="540" y="54" fill="#E2E8F0" font-size="10.5" font-weight="600">   Reader   File   Edit   View</text>
+      <!-- Highlighted Transter A/文 Status Bar Icon -->
+      <rect x="971" y="42.5" width="24" height="15" rx="4" fill="#38BDF8" fill-opacity="0.24" stroke="#38BDF8" stroke-opacity="0.6" stroke-width="0.8"/>
+      <text x="983" y="53.5" text-anchor="middle" fill="#F8FAFC" font-size="9.5" font-weight="700">A文</text>
+      <text x="1006" y="53.5" fill="#CBD5E1" font-size="10" font-weight="500">10:42</text>
+
+      <!-- Document Window (Left inside screen) -->
+      <rect x="542" y="74" width="302" height="186" rx="10" fill="#F8FAFC" fill-opacity="0.95" stroke="#FFFFFF" stroke-opacity="0.8"/>
+      <line x1="542" y1="98" x2="844" y2="98" stroke="#E2E8F0"/>
+      <circle cx="556" cy="86" r="3.5" fill="#F87171"/>
+      <circle cx="567" cy="86" r="3.5" fill="#FBBF24"/>
+      <circle cx="578" cy="86" r="3.5" fill="#34D399"/>
+      <text x="693" y="89.5" text-anchor="middle" fill="#64748B" font-size="10" font-weight="600">Concurrency — Documentation</text>
+
+      <!-- English lines in Document Window -->
+      <text x="556" y="121" fill="#334155" font-size="11.5" font-weight="500">Structured</text>
+      <rect x="615" y="108.5" width="73" height="16.5" rx="4" fill="#0EA5E9" fill-opacity="0.20" stroke="#0284C7" stroke-opacity="0.45"/>
+      <text x="618.5" y="121" fill="#0369A1" font-size="11.5" font-weight="700">concurrency</text>
+      <text x="693" y="121" fill="#334155" font-size="11.5" font-weight="500">keeps async code</text>
+
+      <rect x="556" y="133" width="232" height="5" rx="2.5" fill="#CBD5E1"/>
+      <rect x="556" y="145" width="196" height="5" rx="2.5" fill="#E2E8F0"/>
+      <rect x="556" y="218" width="250" height="5" rx="2.5" fill="#E2E8F0"/>
+      <rect x="556" y="230" width="174" height="5" rx="2.5" fill="#E2E8F0"/>
+
+      <!-- ① Hover Tooltip Panel + Pointer Cursor -->
+      <g>
+        <rect x="590" y="136" width="238" height="68" rx="9" fill="#090D16" fill-opacity="0.91" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1"/>
+        <text x="603" y="156" fill="#F8FAFC" font-size="12" font-weight="700">concurrency</text>
+        <text x="684" y="156" fill="#94A3B8" font-size="11">/kənˈkʌrənsi/</text>
+        <text x="603" y="175" fill="#38BDF8" font-size="12" font-weight="600">n. 并发；同时发生，并存</text>
+        <text x="603" y="193" fill="#CBD5E1" font-size="10.5">AX 零录屏取词 · 按住 ⌘ 译整行</text>
+        <!-- Pointer arrow -->
+        <path d="M663 121 L666 138 L670 132.5 L676.5 131.5 Z" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.3" stroke-linejoin="round"/>
+      </g>
+
+      <!-- ② Dashed Screen-Region Selection & Overlay Translation (Right inside screen) -->
+      <g>
+        <rect x="858" y="76" width="188" height="76" rx="7" fill="#0F172A" fill-opacity="0.38" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="1.2" stroke-dasharray="4 4"/>
+        <rect x="866" y="84" width="46" height="15" rx="4" fill="#A78BFA" fill-opacity="0.28"/>
+        <text x="889" y="95" text-anchor="middle" fill="#EDE9FE" font-size="9.5" font-weight="700">⌘⇧T</text>
+        <text x="868" y="116" fill="#E2E8F0" font-size="10.5">Zero screen-recording dot</text>
+        <text x="868" y="132" fill="#CBD5E1" font-size="10.5">Static frames ≈ 0% CPU</text>
+
+        <!-- Adaptive Region Translation Card -->
+        <rect x="858" y="160" width="188" height="100" rx="8" fill="#090D16" fill-opacity="0.88" stroke="#A78BFA" stroke-opacity="0.50" stroke-width="1"/>
+        <text x="870" y="180" fill="#C4B5FD" font-size="10.5" font-weight="600">区域实时译文</text>
+        <text x="870" y="201" fill="#F8FAFC" font-size="12" font-weight="500">悬停不触发录屏指示点，</text>
+        <text x="870" y="219" fill="#F8FAFC" font-size="12" font-weight="500">静态画面接近 0% 占用，</text>
+        <text x="870" y="237" fill="#F8FAFC" font-size="12" font-weight="500">防遮挡自适应贴边排版。</text>
+      </g>
+
+      <!-- ③ Bottom System-Audio Bilingual Subtitle Bar -->
+      <g>
+        <rect x="548" y="274" width="492" height="54" rx="10" fill="#090D16" fill-opacity="0.88" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="1"/>
+        <rect x="560" y="285" width="44" height="16" rx="4" fill="#FACC15" fill-opacity="0.18" stroke="#FACC15" stroke-opacity="0.45" stroke-width="0.8"/>
+        <text x="582" y="296.5" text-anchor="middle" fill="#FDE047" font-size="9.5" font-weight="700">LIVE</text>
+        <text x="614" y="297" fill="#FFFFFF" font-size="12" font-weight="500">Actors isolate mutable state safely across concurrent tasks.</text>
+        <text x="560" y="317" fill="#FFD60A" font-size="13" font-weight="600">Actor 可在并发任务之间安全地隔离可变状态。</text>
+      </g>
+    </g>
+  </g>
+</svg>

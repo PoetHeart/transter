@@ -1,19 +1,28 @@
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+
+<h1 align="center">
+  <img src="docs/assets/transter-header.svg" width="100%" alt="Transter — macOS 菜单栏实时屏幕与系统音频翻译工具" />
+</h1>
+
 <div align="center">
 
-<img src="docs/assets/icon.png" alt="Transter Icon" width="116" height="116" />
-
-# Transter
-
-**macOS 菜单栏实时屏幕与系统音频翻译工具**  
-全局悬停查词 · 屏幕区域实时覆盖翻译 · 系统音频双语字幕
-
 [![CI](https://github.com/PoetHeart/transter/actions/workflows/ci.yml/badge.svg)](https://github.com/PoetHeart/transter/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/PoetHeart/transter?color=0EA5E9&label=Release)](https://github.com/PoetHeart/transter/releases/latest)
 ![Platform](https://img.shields.io/badge/macOS-15.0%2B-0A7EA4?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)
 ![Arch](https://img.shields.io/badge/Apple_Silicon-arm64-4F46E5)
 ![Deps](https://img.shields.io/badge/Dependencies-Zero_3rd--Party-10B981)
+[![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B.svg)](LICENSE)
 
-[核心特性](#-核心特性) · [快捷键](#-快捷键一览) · [快速开始](#-快速开始) · [引擎与权限](#-引擎与权限设置) · [系统架构](#️-系统架构)
+<p>
+  <strong><a href="https://github.com/PoetHeart/transter/releases/latest">⬇️ 下载 Mac 安装包 (.dmg)</a></strong>
+  &nbsp;·&nbsp; <a href="https://github.com/PoetHeart/transter/releases">版本记录</a>
+  &nbsp;·&nbsp; <a href="#-核心特性">核心特性</a>
+  &nbsp;·&nbsp; <a href="#-快捷键一览">快捷键</a>
+  &nbsp;·&nbsp; <a href="#️-引擎与权限设置">引擎与权限</a>
+  &nbsp;·&nbsp; <a href="#️-系统架构">系统架构</a>
+  &nbsp;·&nbsp; <a href="https://github.com/PoetHeart/transter/issues">反馈问题</a>
+</p>
 
 </div>
 
@@ -44,14 +53,22 @@
 
 ---
 
-## 🚀 快速开始
+## 🚀 安装与快速开始
 
-### 环境要求
+### 系统要求
 - **系统**：macOS 15.0+（推荐 macOS 26+ 以获得直接 `TranslationSession` 与 `SpeechAnalyzer` 最佳体验）
-- **芯片与工具链**：Apple Silicon (`arm64`)，Xcode / Swift 6 工具链（采用纯 **Swift Package Manager** 构建，零第三方依赖）
+- **芯片**：Apple Silicon (`arm64`)
 
-### 一键启动（最简单）
-直接双击仓库根目录的 **`启动 Transter.command`**，或在终端执行：
+### 方式一：下载 DMG 直接安装（推荐）
+1. 前往 [最新发行版（Releases）](https://github.com/PoetHeart/transter/releases/latest) 下载 `Transter-v*-macos-arm64.dmg`（或 `.zip` 压缩包）。
+2. 双击打开 DMG，将 **Transter.app** 拖入 **Applications（应用程序）** 并启动，菜单栏右上角会出现 **「A / 文」** 双语叠卡图标。
+3. 点击菜单栏图标 → **「权限检测…」→「一键申请权限」**，按系统提示确认即可开始使用。
+
+> [!NOTE]
+> Release 安装包使用固定自签名证书打包，未经过 Apple Developer ID 公证。首次打开若被 macOS Gatekeeper 拦截，可在「系统设置 → 隐私与安全性」底部点击**「仍要打开」**，或在终端执行一次 `xattr -cr /Applications/Transter.app`。每个发行版均附带 `SHA256SUMS.txt` 供完整性校验。
+
+### 方式二：从源码一键编译启动（开发者）
+需安装 Xcode（含 Swift 6 工具链，项目采用纯 **Swift Package Manager** 构建，零第三方依赖）。双击仓库根目录的 **`启动 Transter.command`**，或在终端执行：
 
 ```bash
 git clone https://github.com/PoetHeart/transter.git
@@ -60,7 +77,8 @@ cd transter
 ```
 > 首次运行或源码有更新时会自动完成 Release 编译打包并启动；若已有旧进程在运行，检测到新包会自动平滑重启。
 
-### 常用开发与安装命令
+<details>
+<summary><b>🛠️ 常用开发、测试与打包命令</b></summary>
 
 ```bash
 # 使用完整 Xcode 工具链编译与运行全部单元测试（56 项）
@@ -77,6 +95,8 @@ swift test
 # 构建并安装到 /Applications/Transter.app（支持 Spotlight 聚焦启动与更稳定的开机自启）
 ./scripts/install_app.sh
 ```
+
+</details>
 
 ---
 
@@ -161,6 +181,6 @@ flowchart TB
 
 <div align="center">
 
-制作者：**evan wei**
+制作者：**[Evan Wei](https://github.com/PoetHeart)** · 基于 [MIT License](LICENSE) 开源
 
 </div>
