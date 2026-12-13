@@ -11,7 +11,8 @@ version="${1:-$(plutil -extract CFBundleShortVersionString raw Resources/Info.pl
 arch="$(uname -m)"
 
 echo "==> Running unit tests..."
-swift test
+/usr/bin/python3 scripts/build_dictionary.py
+TRANSTER_TEST_DICTIONARY="$PWD/.build/Dictionary/English.sqlite" swift test
 
 echo "==> Building Release Transter.app (v${version})..."
 TRANSTER_RELEASE_VERSION="$version" ./scripts/build_app.sh
@@ -21,7 +22,6 @@ plutil -lint "$app/Contents/Info.plist" >/dev/null
 codesign --verify --deep --strict "$app"
 
 out_dir="build/release"
-rm -rf "$out_dir"
 mkdir -p "$out_dir"
 
 base_name="Transter-v${version}-macos-${arch}"

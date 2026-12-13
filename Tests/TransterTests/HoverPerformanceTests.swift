@@ -2,6 +2,7 @@ import Foundation
 import CoreText
 import Testing
 @testable import TransterCore
+import TransterPlatform
 
 private let size = CGSize(width: 420, height: 104)
 private let cursor = CGPoint(x: 40, y: 24)
@@ -123,4 +124,61 @@ private struct Lookup {
     #expect(try await lookup.at() == "Hello")
     #expect(await lookup.capture.count == 2)
     #expect(await lookup.ocr.calls == 2)
+}
+
+@Test func contextStaysLocalAndDictionaryBeatsOldTranslations() async throws {
+    struct AX: AccessibilityWordReading {
+        let token: String
+        func locate(at point: CGPoint, granularity: HoverLookupGranularity) -> LocatedWord? {
+            let text = "Confidential \(token) a model"
+            return LocatedWord(text: token, bounds: CGRect(origin: point, size: CGSize(width: 44, height: 16)),
+                               context: .init(in: text, range: (text as NSString).range(of: token)))
+        }
+    }
+    let dictionary = OfflineDictionary(url: nil, useSystem: false)
+    let cache = TranslationCache(storageURL: nil)
+    await cache.set("火车", for: "train", target: "spy/zh-Hans")
+    let capture = Capture(try image(text: false))
+    let translator = TranslatorSpy()
+    let rect = CGRect(origin: .zero, size: size)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 7, scale: 2))
+    for word in ["train", "GitHub", "unlistedwordxyz"] {
+        let engine = HoverWordEngine(capture: capture, ocr: OCR([]), translator: translator,
+                                     cache: cache, dictionary: dictionary, axReader: AX(token: word))
+        let result = try await engine.lookup(region: region, cursorInRegion: cursor, excluding: [], target: "zh-Hans")
+        if word == "train" {
+            #expect(result?.entry?.recommended == "训练")
+            #expect(result?.entry?.matchedPhrase?.english == "train a model")
+            #expect(await cache.count == 1)
+        } else if word == "GitHub" { #expect(result?.entry?.senses.first?.meaning == "代码托管平台") }
+        else { #expect(result?.entry == nil) }
+    }
+    #expect(await translator.calls == ["unlistedwordxyz"])
+    #expect(await capture.count == 0)
+    #expect(await cache.count == 2)
+}
+
+@Test func cachedOCRKeepsContextForEachToken() async throws {
+    struct ContextOCR: WordRecognizing {
+        func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity) -> [RecognizedWord] {
+            let sentence = "river bank and train a model"
+            return ["bank", "train"].enumerated().map { i, word in
+                .init(text: word, rectInRegion: CGRect(x: 24 + i * 36, y: 15, width: 32, height: 16),
+                      confidence: 1, context: WordContext(in: sentence, range: (sentence as NSString).range(of: word)))
+            }
+        }
+    }
+    let frame = Capture(try image(text: true))
+    let translator = TranslatorSpy()
+    let engine = HoverWordEngine(capture: frame, ocr: ContextOCR(), translator: translator,
+                                 cache: TranslationCache(storageURL: nil), dictionary: OfflineDictionary(url: nil, useSystem: false))
+    let rect = CGRect(origin: .zero, size: size)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 7, scale: 2))
+    for (index, meaning) in ["河岸", "训练"].enumerated() {
+        let point = CGPoint(x: cursor.x + CGFloat(index * 36), y: cursor.y)
+        let result = try await engine.lookup(region: region, cursorInRegion: point, excluding: [], target: "zh-Hans")
+        #expect(result?.entry?.recommended == meaning)
+    }
+    #expect(await translator.calls.isEmpty)
+    #expect(await frame.count == 1)
 }

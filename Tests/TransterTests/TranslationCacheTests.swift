@@ -27,11 +27,13 @@ import TransterPlatform
     for (input, expected) in [("fetchUserProfile","fetch user profile"),("HTTPRequestURL","HTTP request URL"),("userID","user ID"),("max_retry_count","max retry count"),("read-only","read only")] {
         #expect(IdentifierWordSplitter.phrase(input) == expected)
     }
-    #expect(DictionaryEntryParser.parse("瞤 rún （瞤）〈文〉①动 眼皮跳动。", word: "run") == nil)
-    #expect(DictionaryEntryParser.parse("runner noun 跑者", word: "run") == nil)
-    #expect(SystemDictionaryLookup().lookup("run")?.contains("眼皮") != true)
+    #expect(DictionaryEntryParser.entry("瞤 rún （瞤）〈文〉①动 眼皮跳动。", word: "run") == nil)
+    #expect(DictionaryEntryParser.entry("runner noun 跑者", word: "run") == nil)
+    #expect(SystemDictionaryLookup().lookup("run")?.translation.contains("眼皮") != true)
     let entry = "Architecture | BrE UK, AmE US | noun ① (design) 建筑学 jiànzhùxué ‹building›▸ this building 这座建筑 ② 建筑风格 ③ 结构 ④ 体系结构"
-    #expect(DictionaryEntryParser.parse(entry, word: "architecture") == "/US/ 建筑学；建筑风格；结构")
+    let value = DictionaryEntryParser.entry(entry, word: "architecture")
+    #expect(value?.american == "US" && value?.british == "UK")
+    #expect(value?.translation == "n. 建筑学；建筑风格；结构；体系结构")
 }
 
 @Test func cacheRestoresFromDisk() async throws {
@@ -45,10 +47,10 @@ import TransterPlatform
 
 @Test func dictionaryKeepsPunctuationAndBoundsSingleSenses() {
     let phrase = "列出、列举，逐一…说明"
-    #expect(DictionaryEntryParser.parse("list verb " + phrase + " ▸ example 例子", word: "list") == phrase)
+    #expect(DictionaryEntryParser.entry("list verb " + phrase + " ▸ example 例子", word: "list")?.translation == "v. " + phrase)
     let long = String(repeating: "单", count: 50)
-    #expect(DictionaryEntryParser.parse("one noun ① " + long + " ② 一个", word: "one")
-            == String(long.prefix(35)) + "…；一个")
+    #expect(DictionaryEntryParser.entry("one noun ① " + long + " ② 一个", word: "one")?.translation
+            == "n. " + String(long.prefix(35)) + "…；一个")
 }
 
 @Test func oldCacheOrderSurvivesPromotionReloadAndClear() async throws {

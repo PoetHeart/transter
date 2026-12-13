@@ -5,11 +5,13 @@ public struct RecognizedWord: Equatable, Sendable {
     public let text: String
     public let rectInRegion: CGRect
     public let confidence: Float
+    public let context: WordContext?
 
-    public init(text: String, rectInRegion: CGRect, confidence: Float) {
+    public init(text: String, rectInRegion: CGRect, confidence: Float, context: WordContext? = nil) {
         self.text = text
         self.rectInRegion = rectInRegion
         self.confidence = confidence
+        self.context = context
     }
 }
 
@@ -70,6 +72,7 @@ public struct HoverWordResult: Sendable {
     public let translation: String
     public let wordScreenRect: CGRect
     public var granularity: HoverLookupGranularity = .word
+    public var entry: DictionaryEntry?
 }
 
 public enum HoverWordCacheKey {
@@ -89,6 +92,7 @@ public actor HoverWordEngine {
     private struct ScreenWord {
         let text: String
         let bounds: CGRect
+        let context: WordContext?
     }
     private var spatial: (display: CGDirectDisplayID, granularity: HoverLookupGranularity, expires: ContinuousClock.Instant, words: [ScreenWord])?
     private var revision: UInt64 = 0
@@ -115,7 +119,7 @@ public actor HoverWordEngine {
         let cursor = CGPoint(x: region.appKitRect.minX + cursorInRegion.x, y: region.appKitRect.maxY - cursorInRegion.y)
         let word: ScreenWord
         if mode != .ocrOnly, let hit = await axReader?.locate(at: cursor, granularity: granularity) {
-            word = ScreenWord(text: hit.text, bounds: hit.bounds)
+            word = ScreenWord(text: hit.text, bounds: hit.bounds, context: hit.context)
         } else if mode == .accessibilityOnly {
             return nil
         } else if let spatial, spatial.display == region.displayID, spatial.granularity == granularity, spatial.expires > .now,
@@ -136,7 +140,7 @@ public actor HoverWordEngine {
                 let r = item.rectInRegion
                 let rect = CGRect(x: region.appKitRect.minX + r.minX, y: region.appKitRect.maxY - r.maxY,
                                   width: r.width, height: r.height)
-                return ScreenWord(text: item.text, bounds: rect)
+                return ScreenWord(text: item.text, bounds: rect, context: item.context)
             }
             spatial = (region.displayID, granularity, .now.advanced(by: .milliseconds(900)), globalWords)
             guard let hit = HoverWordHitTester.hit(cursor, in: globalWords, rect: \.bounds) else { return nil }
@@ -144,9 +148,13 @@ public actor HoverWordEngine {
         }
         try Task.checkCancellation()
         let phrase = granularity == .line ? word.text : IdentifierWordSplitter.phrase(word.text)
-        if granularity == .word, useDictionary, target == "zh-Hans", phrase.range(of: #"^[A-Za-z]+$"#, options: .regularExpression) != nil,
-           let gloss = dictionary?.lookup(phrase) {
-            return HoverWordResult(word: word.text, translation: gloss, wordScreenRect: word.bounds)
+        if granularity == .word, useDictionary, target == "zh-Hans", let dictionary {
+            let term = word.text.contains("-") || StudyLexicon.name(word.text) != nil ? word.text : phrase
+            let entry = await dictionary.lookup(term, context: term == word.text ? word.context : nil)
+            try Task.checkCancellation()
+            if let entry, !entry.translation.isEmpty {
+                return HoverWordResult(word: word.text, translation: entry.translation, wordScreenRect: word.bounds, entry: entry)
+            }
         }
         let namespace = translator.id == "apple" ? target : translator.id + "/" + target
         let key = granularity == .line ? phrase : HoverWordCacheKey.normalize(phrase)

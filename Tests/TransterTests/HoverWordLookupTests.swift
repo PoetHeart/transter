@@ -58,7 +58,12 @@ private func bitmap() throws -> CGContext {
     // Ground truth from glyph layout at 2x, independent of the OCR boxes.
     for (index, expected) in [(2, "Hello"), (11, "Architecture"), (21, "World")] {
         let x = (24 + CTLineGetOffsetForStringIndex(line, index, nil)) / 2
-        #expect(HoverWordHitTester.hit(CGPoint(x: x, y: 42), in: words)?.text == expected)
+        let hit = HoverWordHitTester.hit(CGPoint(x: x, y: 42), in: words)
+        #expect(hit?.text == expected)
+        if expected == "Architecture" {
+            #expect(hit?.context?.before == ["Hello"])
+            #expect(hit?.context?.after == ["World"])
+        }
     }
 }
 
@@ -155,7 +160,12 @@ private actor BlankCapture: ScreenCapturing {
 
 @Test func dictionaryToggleKeepsMachineTranslationCacheIndependent() async throws {
     struct Dictionary: DictionaryLookingUp {
-        func lookup(_ word: String) -> String? { word == "example" ? "词典释义" : nil }
+        func lookup(_ word: String, context: WordContext?) async -> DictionaryEntry? {
+            guard word == "example" else { return nil }
+            var value = DictionaryEntry(word: word)
+            value.add(.other, "词典释义")
+            return value
+        }
     }
     let cache = TranslationCache(storageURL: nil)
     let translator = WordTranslator()

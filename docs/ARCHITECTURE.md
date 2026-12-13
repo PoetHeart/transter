@@ -24,10 +24,11 @@ Sources/
 ├── TransterCore/                 # Pure Swift + Foundation + CoreGraphics only
 │   ├── Capture/                  # ScreenCapturing protocol, SendableCGImage
 │   ├── Hover/                    # HoverWordEngine, EnglishWordExtractor, AXWordLocator,
-│   │                             # IdentifierWordSplitter, DictionaryEntryParser
+│   │                             # IdentifierWordSplitter, WordContext, DictionaryEntry,
+│   │                             # StudyLexicon, DictionaryEntryParser, ShiftTap
 │   ├── Layout/                   # OverlayLayout (card & wrapped-block geometry)
 │   ├── Models/                   # AppSettings, Defaults, ScreenRegion, OverlayPresenting,
-│   │                             # PermissionSnapshot/Tracker, RecentTranslation, StatusBarAppearance
+│   │                             # PermissionSnapshot/Tracker, RecentTranslation, WordBookStore, StatusBarAppearance
 │   ├── OCR/                      # RecognizedLine, TextRecognizing, LineMerger, HoverImagePrecheck
 │   ├── Pipeline/                 # ChangeDetector, PowerPolicy, SleepSuspendState,
 │   │                             # LiveRegionPipeline, LiveAudioSubtitlePipeline
@@ -36,8 +37,8 @@ Sources/
 ├── TransterPlatform/             # macOS system framework adapters
 │   ├── Accessibility/            # AccessibilityWordReader (AXUIElement on concurrent queue)
 │   ├── Capture/                  # ScreenCapturer, RegionStreamCapture, SystemAudioCapture
-│   ├── Dictionary/               # SystemDictionaryLookup (CoreServices.DictionaryServices)
-│   ├── Layout/                   # TooltipLayout, TooltipTextFormatter, OverlayView
+│   ├── Dictionary/               # OfflineDictionary, DictionaryDatabase, SystemDictionaryLookup, WordSpeaker
+│   ├── Layout/                   # WordCardLayout, TooltipLayout, TooltipTextFormatter, OverlayView
 │   ├── OCR/                      # TextRecognizer (Vision bilingual accurate OCR + 2x upscaling)
 │   ├── Pasteboard/               # RecentTranslation + NSPasteboard bridge
 │   ├── Security/                 # KeychainStore (Security.framework)
@@ -50,10 +51,10 @@ Sources/
     ├── Controllers/              # HoverController, RegionController, SubtitleController
     ├── Audio/                    # AudioSubtitleSession
     ├── Capture/                  # RegionSelector
-    ├── Hover/                    # HoverMonitor, HoverTooltipPanel
+    ├── Hover/                    # HoverMonitor, HoverTooltipPanel, WordCard
     ├── Overlay/                  # OverlayPanel, SubtitlePanel
     ├── Permissions/              # PermissionManager, PermissionCheckWindow
-    ├── Settings/                 # SettingsView
+    ├── Settings/                 # SettingsView, WordBookView
     └── Translation/              # LanguagePackDownloadWindow
 ```
 
@@ -62,7 +63,9 @@ Sources/
 1. **Global Hover Lookup (`HoverController` → `HoverWordEngine`)**
    - `HoverMonitor` listens to mouse/modifier/workspace events, debounces stationary pauses, and checks app exclusions.
    - Hybrid mode queries `AccessibilityWordReader` off the main thread first; on miss (images, videos, canvas, games) falls back to `ScreenCapturer` → `HoverImagePrecheck` → `TextRecognizer` (accurate bilingual Vision with 0.9s spatial word cache).
-   - Holding `⌘` switches granularity from `.word` to `.line`. Single English words optionally consult `SystemDictionaryLookup` (with strict English headword validation), otherwise hit `TranslationCache` (`O(1)` LRU persisted to `Application Support`) or the active `Translator`.
+   - AX and OCR attach bounded neighbouring tokens to each hit. For Simplified Chinese word lookup, the `OfflineDictionary` actor combines the read-only ECDICT SQLite index, local terminology, NaturalLanguage tags and validated system dictionary entries. The actor caches up to 512 standalone entries and ranks each occurrence independently. Only the requested word or split identifier goes to the translation cache and engine on a miss.
+   - Unpinned cards expand after 800 ms. A short, isolated Shift tap pins the nonactivating panel, enabling scrolling and explicit actions. Holding ⌘ still requests whole-line translation separately. `WordSpeaker` uses installed English voices. `WordBookStore` atomically saves selected words and their glosses in `Application Support/Transter/words.json`, separately from the translation cache.
+   - `scripts/build_dictionary.py` verifies the pinned CSV hash and prepares indexed entries and reverse inflections. The app build bundles the database and notices before code signing. See [ECDICT attribution](../Resources/ECDICT-NOTICE.txt).
 2. **Live Region Translation (`RegionController` → `LiveRegionPipeline`)**
    - `RegionSelector` captures a multi-display `ScreenRegion`.
    - `RegionStreamCapture` streams frames via `SCStream` (`queueDepth = 1`), tagging each frame with a monotonic `frameSequence` so static frames skip even dHash comparison.

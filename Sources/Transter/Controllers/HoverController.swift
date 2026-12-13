@@ -13,7 +13,8 @@ final class HoverController {
     var windowID: CGWindowID { monitor.tooltip.windowID }
     var isMonitoring: Bool { monitor.isMonitoring }
 
-    private let monitor = HoverMonitor()
+    private let monitor: HoverMonitor
+    private let dictionary = OfflineDictionary()
     private let capturer: ScreenCapturer
     private let cache: TranslationCache
     private let legacyWindow = LanguagePackDownloadWindow()
@@ -26,7 +27,8 @@ final class HoverController {
     private var nextDownload = ContinuousClock.now
     private var permissionPoll: Task<Void, Never>?
 
-    init(capturer: ScreenCapturer, cache: TranslationCache) {
+    init(capturer: ScreenCapturer, cache: TranslationCache, book: WordBook) {
+        self.monitor = HoverMonitor(book: book)
         self.capturer = capturer
         self.cache = cache
     }
@@ -48,7 +50,7 @@ final class HoverController {
             ocr: TextRecognizer(),
             translator: translator,
             cache: cache,
-            dictionary: SystemDictionaryLookup(),
+            dictionary: dictionary,
             axReader: AccessibilityWordReader()
         )
     }

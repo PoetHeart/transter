@@ -4,7 +4,8 @@ import TransterCore
 @MainActor
 final class HoverMonitor {
     var onTranslation: ((String) -> Void)?
-    let tooltip = HoverTooltipPanel()
+    let tooltip: HoverTooltipPanel
+    private var shiftTap = ShiftTap()
     private var globalMonitor: Any?
     private var localMonitor: Any?
     var isMonitoring: Bool { globalMonitor != nil || localMonitor != nil }
@@ -14,6 +15,11 @@ final class HoverMonitor {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var invalidate: (() -> Void)?
     private var displayedWord: CGRect?
+
+    init(book: WordBook) {
+        tooltip = HoverTooltipPanel(book: book)
+        tooltip.onClose = { [weak self] in self?.dismiss() }
+    }
 
     func stop() {
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
@@ -28,6 +34,8 @@ final class HoverMonitor {
     }
 
     private func cancelLookup() {
+        tooltip.cancelExpansion()
+        shiftTap = ShiftTap()
         pending?.cancel()
         pending = nil
         scheduledAt = nil
@@ -63,17 +71,32 @@ final class HoverMonitor {
         var optionPressed = NSEvent.modifierFlags.contains(.option)
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .otherMouseDown, .scrollWheel, .flagsChanged]
         let handle: @MainActor (NSEvent) -> Void = { [weak self] event in
+            guard let self else { return }
             if event.type == .flagsChanged {
                 let pressed = event.modifierFlags.contains(.option)
                 let command = event.modifierFlags.contains(.command)
-                guard command != commandPressed || (settings.hoverRequireOptionKey && pressed != optionPressed) else { return }
+                let shiftKey = event.keyCode == 56 || event.keyCode == 60
+                let allowed = shiftKey && tooltip.canPin && !command && !event.modifierFlags.contains(.control)
+                    && (!pressed || settings.hoverRequireOptionKey)
+                let toggle = shiftTap.update(pressed: event.modifierFlags.contains(.shift), eligible: allowed,
+                                             time: event.timestamp,
+                                             keyDowns: CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown))
+                let changed = command != commandPressed || (settings.hoverRequireOptionKey && pressed != optionPressed)
                 commandPressed = command
                 optionPressed = pressed
-                self?.schedule(settings: settings, lookup: lookup, failure: failure, force: true)
+                if toggle {
+                    if tooltip.isPinned { dismiss() }
+                    else { cancelLookup(); tooltip.pin() }
+                } else if changed && !tooltip.isPinned {
+                    schedule(settings: settings, lookup: lookup, failure: failure, force: true)
+                }
+            } else if tooltip.isPinned {
+                if event.type != .mouseMoved { shiftTap = ShiftTap() }
+                return
             } else if event.type == .mouseMoved {
-                self?.schedule(settings: settings, lookup: lookup, failure: failure)
+                schedule(settings: settings, lookup: lookup, failure: failure)
             } else {
-                self?.dismiss()
+                dismiss()
                 invalidate()
             }
         }
@@ -108,7 +131,8 @@ final class HoverMonitor {
                     if !didShow && !Task.isCancelled { self.dismiss() }
                 }
                 do {
-                    guard !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
+                    guard !NSApp.isActive || NSApp.keyWindow == nil,
+                          !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
                           let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }),
                           let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
                           let area = CoordinateConverter.hoverRegion(cursor: cursor, screen: screen.frame,

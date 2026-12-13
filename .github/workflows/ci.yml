@@ -18,6 +18,8 @@ jobs:
           xcodebuild -version || true
       - name: Build
         run: swift build
+      - name: Prepare offline dictionary for integration tests
+        run: /usr/bin/python3 scripts/build_dictionary.py
       - name: Test
         timeout-minutes: 5
         run: swift test --no-parallel

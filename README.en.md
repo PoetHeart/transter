@@ -33,11 +33,12 @@
 
 | Module | Highlights |
 | :--- | :--- |
-| **🖱️ Global Hover Lookup** | Pause your pointer over any English word in browsers, editors, PDFs, or images for **~0.22s** to summon a non-activating translucent tooltip; move, click, or scroll to dismiss instantly.<br>• **Zero-Screen-Recording Hybrid Reader**: Prioritizes sub-millisecond `AXUIElement` text extraction (without triggering the macOS screen-recording indicator dot) and falls back seamlessly to Vision OCR for images, videos, and canvas views.<br>• **Developer Friendly**: Automatically splits `camelCase` and `snake_case` identifiers (e.g., `HTTPRequestURL` → `HTTP request URL`).<br>• **Dictionary + Full-Line Modes**: Reads built-in macOS English–Chinese dictionary phonetics and concise definitions first, or hold **`⌘`** while hovering to translate the **entire line** in place. |
+| **🖱️ Global hover lookup** | Hover for **0.22 s** to see pronunciation and meanings grouped by part of speech. Keep hovering for **0.8 s** to see word forms, collocations and available examples. Tap **⇧** to pin, scroll, listen, copy or save. Accessibility text is preferred, with Vision OCR as a fallback. Code identifiers and **⌘** whole-line translation remain available. |
+| **📚 Offline English–Chinese dictionary** | With Simplified Chinese selected, Transter combines bundled entries, technical terminology and macOS dictionary results. It recognises inflections and phrases, ranks meanings locally and lets you search saved words in English or Chinese. |
 | **📐 Live Screen-Region Translation** | Press **`⌘⇧T`** to select any region across displays, choosing between **in-place overlay** or an **adaptive side card** that automatically docks to the side with the most available space.<br>• Persistent `SCStream` frame deduplication + `9×8` perceptual dHash + smart paragraph line merging keep static screens near **0% CPU usage**. |
 | **🎧 System-Audio Bilingual Subtitles** | Captures Mac speaker/headphone output directly via `ScreenCaptureKit` (excluding Transter's own process), streams live transcription via on-device `SpeechAnalyzer` (macOS 26+) or `SFSpeechRecognizer`, and renders the latest **3 bilingual subtitle lines** in a click-through floating bar. |
 | **🤖 Dual On-Device & LLM Engines** | • **Apple On-Device Translation**: Works offline out of the box and reuses warm `TranslationSession` instances on macOS 26+.<br>• **OpenAI-Compatible & Local Ollama**: Built-in one-click presets and latency testing for **Ollama**, **OpenAI**, and **DeepSeek**; API keys are stored securely in macOS **Keychain**, with automatic seamless fallback to Apple on-device translation on timeout (12s) or network errors. |
-| **⚡ Power Efficiency & Anti-Loop Safety** | • **O(1) Doubly-Linked LRU Cache**: Persists up to **5,000 recent translations** locally (case-insensitive sharing for normal words while preserving all-caps acronyms like `API`).<br>• **Smart Power Policy**: Automatically suspends capture pipelines on display sleep, lock screen, or session switch, and relaxes sampling intervals under macOS Low Power Mode.<br>• **Zero Self-Capture Loops**: Every floating panel uses non-activating click-through behavior, sets `sharingType = .none`, and explicitly excludes Transter's windows in `SCContentFilter`. |
+| **⚡ Power Efficiency & Anti-Loop Safety** | • **O(1) Doubly-Linked LRU Cache**: Persists up to **5,000 recent translations** locally (case-insensitive sharing for normal words while preserving all-caps acronyms like `API`).<br>• **Smart Power Policy**: Automatically suspends capture pipelines on display sleep, lock screen, or session switch, and relaxes sampling intervals under macOS Low Power Mode.<br>• **Zero Self-Capture Loops**: Floating panels are click-through until pinned. Each sets `sharingType = .none`, and explicitly excludes Transter's windows in `SCContentFilter`. |
 
 ---
 
@@ -48,6 +49,7 @@
 | **`⌘ ⇧ T`** | Select a screen region for live translation / stop active region translation |
 | **`⌘ ⇧ H`** | Toggle global mouse hover word lookup on / off |
 | **`⌘ ⇧ C`** | Copy the most recent translation (works across hover, region, and finalized subtitles) |
+| **Tap `⇧`** | Pin or dismiss the current word card. Keep ⌥ held if required by your hover settings. |
 | **Hold `⌘` while hovering** | Switch hover lookup temporarily to translate the **entire English line** under the pointer |
 | **Hold `⌥` while hovering** | Trigger modifier when *"Translate only while holding ⌥"* is enabled in Settings (`⌥⌘` for full line) |
 | **`Esc`** | Cancel an in-progress screen region selection |
@@ -69,7 +71,7 @@
 > Release binaries are signed with a fixed self-signed certificate without Apple Developer ID notarization. If macOS Gatekeeper blocks the first launch, click **"Open Anyway"** under *System Settings → Privacy & Security*, or run `xattr -cr /Applications/Transter.app` once in Terminal. Every release includes `SHA256SUMS.txt` for checksum verification.
 
 ### Option 2: Build & Run from Source (Developers)
-Requires Xcode with the Swift 6 toolchain (built purely with **Swift Package Manager**, zero third-party dependencies). Double-click **`启动 Transter.command`** in Finder, or run:
+Requires Xcode with the Swift 6 toolchain (built purely with **Swift Package Manager**, no third-party runtime packages). Double-click **`启动 Transter.command`** in Finder, or run:
 
 ```bash
 git clone https://github.com/PoetHeart/transter.git
@@ -82,9 +84,10 @@ cd transter
 <summary><b>🛠️ Common Development, Testing &amp; Packaging Commands</b></summary>
 
 ```bash
-# Build and run the full unit test suite (56 tests) using the Xcode toolchain
+# Build and run the full unit test suite using the Xcode toolchain
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build
+/usr/bin/python3 scripts/build_dictionary.py
 swift test
 
 # Package build/Transter.app (generates AppIcon.icns and stamps CFBundleVersion from git commit count)
@@ -100,6 +103,14 @@ swift test
 </details>
 
 ---
+
+## 📖 Offline lookup and saved words
+
+Enable offline dictionary lookup with Simplified Chinese as the target. For example, `train a model` prioritises the verb and `take the train` the noun. Local rules and phrase matches use contiguous text near the pointer. Phrases span two to five tokens, and results depend on text recognition and available entries.
+
+- Surrounding words stay in memory on the Mac. With the dictionary disabled or no entry found, the configured engine receives the word or split identifier. Holding ⌘ explicitly requests whole-line translation.
+- Pin the card for British or American speech. The menu item **我的单词本…** opens saved words. Clearing the translation cache leaves `~/Library/Application Support/Transter/words.json` intact.
+- Installers include the database. The first source build of the app bundle retrieves a [pinned ECDICT revision](https://github.com/skywind3000/ECDICT/tree/82c9872576b23118d7c42e920c11beb77f510ae2), verifies SHA-256 and indexes 770,611 source records including phrases and inflections. To build offline, put the verified CSV in `.build/Dictionary/ecdict.csv`. See the [notice](Resources/ECDICT-NOTICE.txt) and [licence](Resources/ECDICT-LICENSE.txt).
 
 ## ⚙️ Permissions & Translation Engines
 
@@ -154,7 +165,7 @@ flowchart TB
         AX["AccessibilityWordReader<br/>(AXUIElement)"]
         SCK["ScreenCapturer / RegionStreamCapture<br/>SystemAudioCapture (ScreenCaptureKit)"]
         OCR["TextRecognizer<br/>(Vision Bilingual OCR)"]
-        Trans["AppleTranslator / LLMTranslator<br/>SystemDictionaryLookup / KeychainStore"]
+        Trans["AppleTranslator / LLMTranslator<br/>OfflineDictionary / SQLite / KeychainStore"]
         Speech["AppleSpeechTranscriber<br/>(SpeechAnalyzer / SFSpeechRecognizer)"]
     end
 

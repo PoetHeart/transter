@@ -20,6 +20,8 @@ final class AppCoordinator: NSObject, ObservableObject {
     private var sleepState = SleepSuspendState()
     private var recentTranslation = RecentTranslation()
     private var settingsWindow: NSWindow?
+    private let book = WordBook()
+    private var bookWindow: NSWindow?
     private lazy var permissionWindow = PermissionCheckWindow { [weak self] in self?.recheckHoverPermission() }
 
     private var excludedWindows: Set<CGWindowID> {
@@ -27,7 +29,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     }
 
     init(overlay: any OverlayPresenting = OverlayPanel()) {
-        hoverController = HoverController(capturer: capturer, cache: cache)
+        hoverController = HoverController(capturer: capturer, cache: cache, book: book)
         regionController = RegionController(overlay: overlay, capturer: capturer, cache: cache, languages: languages)
         subtitleController = SubtitleController(cache: cache)
         super.init()
@@ -95,6 +97,20 @@ final class AppCoordinator: NSObject, ObservableObject {
     }
 
     @objc func checkPermissions() { permissionWindow.show() }
+
+    @objc func showWordBook() {
+        if bookWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: WordBookView(book: book)))
+            window.title = "我的单词本"
+            window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            window.sharingType = .none
+            window.isReleasedWhenClosed = false
+            window.center()
+            bookWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        bookWindow?.makeKeyAndOrderFront(nil)
+    }
 
     @objc func settings() {
         if settingsWindow == nil {

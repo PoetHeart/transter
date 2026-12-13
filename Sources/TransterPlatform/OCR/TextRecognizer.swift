@@ -45,7 +45,7 @@ extension TextRecognizer: WordRecognizing {
                       let box = try best.boundingBox(for: range) else { continue }
                 words.append(RecognizedWord(text: String(word),
                                             rectInRegion: CoordinateConverter.visionRect(box.boundingBox, size: regionSize),
-                                            confidence: best.confidence))
+                                            confidence: best.confidence, context: WordContext(in: text, range: NSRange(range, in: text))))
             }
         }
         return words

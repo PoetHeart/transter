@@ -17,6 +17,7 @@ else
   identity=-
   echo "使用临时签名，重新构建后可能需要再次授权。" >&2
 fi
+/usr/bin/python3 scripts/build_dictionary.py
 swift build -c release
 app=build/Transter.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -24,6 +25,7 @@ if [ ! -s Resources/AppIcon.icns ]; then
   swift scripts/generate_app_icon.swift
 fi
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
+cp .build/Dictionary/English.sqlite Resources/ECDICT-{LICENSE,NOTICE}.txt "$app/Contents/Resources/"
 cp Resources/Info.plist "$app/Contents/"
 if [ -n "${TRANSTER_RELEASE_VERSION:-}" ]; then
   plutil -replace CFBundleShortVersionString -string "$TRANSTER_RELEASE_VERSION" "$app/Contents/Info.plist"

@@ -33,11 +33,12 @@
 
 | 模块 | 能力详情 |
 | :--- | :--- |
-| **🖱️ 全局悬停即指即译** | 鼠标在浏览器、编辑器、PDF、图片或任意应用英文单词上停顿约 **0.22 秒**，自动弹出半透明淡入浮层，移开/点击/滚动即刻隐藏。<br>• **零录屏混合取词**：优先使用 `AXUIElement` 毫秒级直接读取控件文本（不亮录屏指示点），图片/视频/Canvas 自动回退高精度双语 Vision OCR。<br>• **程序员友好**：自动拆分 `camelCase` / `snake_case` 标识符（如 `HTTPRequestURL` → `HTTP request URL`）。<br>• **词典 + 整行双模式**：简体中文目标支持优先读取 macOS 内置英汉词典（展示音标与最多 3 条核心释义，自动过滤汉语拼音碰撞）；按住 **`⌘`** 即可就地翻译光标所在**整行英文**。 |
+| **🖱️ 全局悬停查词** | 默认停留约 **0.22 秒** 显示音标和按词性分组的释义，再停留 **0.8 秒** 展开词形、搭配与可用例句。短按 **⇧** 固定后可滚动、朗读、复制或收藏。<br>• 优先使用辅助功能读取英文，图片和视频可回退至 Vision OCR。保留代码标识符拆分与 **⌘** 整行翻译。 |
+| **📚 离线英汉词典** | 简体中文目标下，合并内置词库、专业术语和 macOS 词典，支持不规则变形、短语和本机语境排序。打开菜单栏的「我的单词本…」可按英文或中文搜索收藏。 |
 | **📐 屏幕区域实时翻译** | 按 **`⌘⇧T`** 在任意显示器框选区域，支持 **原位覆盖原文** 与 **选区旁自适应卡片** 两种布局（自动选择四周剩余空间最大的一侧并防碰撞换行）。<br>• 持久 `SCStream` 帧序号去重 + `9×8` 差异哈希（dHash）+ 相邻行智能合并段落，静态画面接近 **0 CPU 占用**。 |
 | **🎧 系统音频双语字幕** | 直接采集 Mac 扬声器/耳机输出音频（自动排除本应用声音），通过 `SpeechAnalyzer`（macOS 26+）或本地设备端 `SFSpeechRecognizer` 实时流式转写，在屏幕底部悬浮展示最近 **3 条双语字幕**（灰色临时识别 + 高亮定稿译文）。 |
 | **🤖 本地离线 & 大模型双引擎** | • **Apple 本地离线翻译**：开箱即用，macOS 26+ 直接复用热 `TranslationSession` 会话。<br>• **OpenAI 兼容 / 本地 Ollama**：内置 **Ollama / OpenAI / DeepSeek** 一键预设与连接测速；API Key 独立保存在系统**钥匙串（Keychain）**，请求超时（12s）或异常时自动无缝回退至 Apple 本地翻译。 |
-| **⚡ 极致省电与防自捕获** | • **O(1) 双向链表缓存**：本地持久化最近 **5,000 条**译文（普通词忽略大小写共享缓存，全大写缩写如 `API` 独立保留）。<br>• **智能电源策略**：息屏、锁屏、合盖休眠或切离会话时自动挂起全部采集任务，唤醒后自动恢复；开启 macOS 低电量模式时自适应放宽采样间隔。<br>• **零自我翻译死循环**：所有浮层窗口均配置不抢焦点、鼠标点击穿透、`sharingType = .none` 并在 `SCContentFilter` 中显式排除本进程窗口。 |
+| **⚡ 极致省电与防自捕获** | • **O(1) 双向链表缓存**：本地持久化最近 **5,000 条**译文（普通词忽略大小写共享缓存，全大写缩写如 `API` 独立保留）。<br>• **智能电源策略**：息屏、锁屏、合盖休眠或切离会话时自动挂起全部采集任务，唤醒后自动恢复；开启 macOS 低电量模式时自适应放宽采样间隔。<br>• **零自我翻译死循环**：普通浮层不抢焦点、点击穿透，固定词卡可交互。浮层均设置 `sharingType = .none`，并在 `SCContentFilter` 中显式排除本进程窗口。 |
 
 ---
 
@@ -48,6 +49,7 @@
 | **`⌘ ⇧ T`** | 开始框选屏幕翻译区域 / 停止当前区域翻译 |
 | **`⌘ ⇧ H`** | 一键开启 / 关闭全局鼠标悬停查词 |
 | **`⌘ ⇧ C`** | 一键复制最近一次显示的译文（悬停 / 区域 / 定稿字幕通用） |
+| **轻按 `⇧`** | 固定当前单词卡，再按一次或点击关闭按钮解除。仅按 ⌥ 查词时可保持 ⌥ 再轻按 ⇧。 |
 | **按住 `⌘` 悬停** | 将悬停查词临时切换为翻译光标所在的**整行英文**（光标静止时按下也可即时切换） |
 | **按住 `⌥` 悬停** | 在设置中开启「仅按住 ⌥ 时悬停翻译」后的触发修饰键（同时按住 `⌥⌘` 翻整行） |
 | **`Esc`** | 取消正在进行的屏幕区域框选 |
@@ -69,7 +71,7 @@
 > Release 安装包使用固定自签名证书打包，未经过 Apple Developer ID 公证。首次打开若被 macOS Gatekeeper 拦截，可在「系统设置 → 隐私与安全性」底部点击**「仍要打开」**，或在终端执行一次 `xattr -cr /Applications/Transter.app`。每个发行版均附带 `SHA256SUMS.txt` 供完整性校验。
 
 ### 方式二：从源码一键编译启动（开发者）
-需安装 Xcode（含 Swift 6 工具链，项目采用纯 **Swift Package Manager** 构建，零第三方依赖）。双击仓库根目录的 **`启动 Transter.command`**，或在终端执行：
+需安装 Xcode（含 Swift 6 工具链，项目采用纯 **Swift Package Manager** 构建，无第三方运行时依赖）。双击仓库根目录的 **`启动 Transter.command`**，或在终端执行：
 
 ```bash
 git clone https://github.com/PoetHeart/transter.git
@@ -82,9 +84,10 @@ cd transter
 <summary><b>🛠️ 常用开发、测试与打包命令</b></summary>
 
 ```bash
-# 使用完整 Xcode 工具链编译与运行全部单元测试（56 项）
+# 使用完整 Xcode 工具链编译与运行全部单元测试
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build
+/usr/bin/python3 scripts/build_dictionary.py
 swift test
 
 # 仅构建打包 build/Transter.app（自动生成图标并按 Git 提交数递增 CFBundleVersion）
@@ -100,6 +103,14 @@ swift test
 </details>
 
 ---
+
+## 📖 词典与单词本
+
+在「设置 → 翻译与悬停」选择简体中文并开启「优先使用离线英汉词典」。查词时，`train a model` 优先显示“训练”，`take the train` 优先显示“火车”。只有匹配到搭配或规则时才给出相应提示。短语限同一段连续文本中的 2–5 个词，识别范围和词库覆盖会影响结果。
+
+- 上下文仅在本机内存中分析。未命中或关闭词典时，查词会沿用原翻译引擎。选用远程模型时，待译单词或标识符拆分结果可发送到该服务，按住 ⌘ 则会翻译所选整行。
+- 固定后可选英式或美式系统语音。收藏写入 `~/Library/Application Support/Transter/words.json`，清空翻译缓存不会删除收藏。
+- 安装包已包含离线数据库。仅首次从源码打包时需要联网获取固定版本的 [ECDICT](https://github.com/skywind3000/ECDICT/tree/82c9872576b23118d7c42e920c11beb77f510ae2)。构建脚本校验 SHA-256，将 770,611 条原始记录（含短语和变形）转换为只读 SQLite，缓存在 `.build/Dictionary/`。可预先将相同版本的 `ecdict.csv` 放入该目录进行离线构建。详见[来源说明](Resources/ECDICT-NOTICE.txt)及[许可](Resources/ECDICT-LICENSE.txt)。
 
 ## ⚙️ 引擎与权限设置
 
@@ -155,7 +166,7 @@ flowchart TB
         AX["AccessibilityWordReader<br/>(AXUIElement)"]
         SCK["ScreenCapturer / RegionStreamCapture<br/>SystemAudioCapture (ScreenCaptureKit)"]
         OCR["TextRecognizer<br/>(Vision 中英双语)"]
-        Trans["AppleTranslator / LLMTranslator<br/>SystemDictionaryLookup / KeychainStore"]
+        Trans["AppleTranslator / LLMTranslator<br/>OfflineDictionary / SQLite / KeychainStore"]
         Speech["AppleSpeechTranscriber<br/>(SpeechAnalyzer / SFSpeechRecognizer)"]
     end
 

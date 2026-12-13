@@ -38,7 +38,13 @@ struct SettingsView: View {
                         bundleID = ""
                     }
                 }
-                Toggle("优先使用系统英汉词典", isOn: values.hoverUseDictionary)
+                Toggle("优先使用离线英汉词典（简体中文）", isOn: values.hoverUseDictionary)
+                LabeledContent("单词发音") { AccentPicker() }
+                HStack {
+                    Button("我的单词本…") { coordinator.showWordBook() }
+                    Text("悬停 0.8 秒展开，轻按 ⇧ 固定后可朗读、收藏。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("仅按住 ⌥ 时悬停翻译", isOn: values.hoverRequireOptionKey)
                 Slider(value: values.hoverDelay, in: 0.1...0.6, step: 0.01) {
                     Text("悬停延迟 \(coordinator.preferences.hoverDelay, specifier: "%.2f") 秒")

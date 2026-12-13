@@ -6,9 +6,9 @@ app="build/Transter.app"
 bin="$app/Contents/MacOS/Transter"
 
 needs_build=0
-if [ ! -x "$bin" ]; then
+if [ ! -x "$bin" ] || [ ! -s "$app/Contents/Resources/English.sqlite" ]; then
   needs_build=1
-elif [ -n "$(find Package.swift Resources Sources -type f -newer "$bin" -print -quit 2>/dev/null)" ]; then
+elif [ -n "$(find Package.swift Resources Sources scripts/build_dictionary.py -type f -newer "$bin" -print -quit 2>/dev/null)" ]; then
   needs_build=1
 fi
 

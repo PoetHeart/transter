@@ -58,7 +58,8 @@ public struct AccessibilityWordReader: AccessibilityWordReading {
             if let arg = AXValueCreate(.cfRange, &cfRange),
                extract(attribute(kAXBoundsForRangeParameterizedAttribute, arg), .cgRect, &bounds),
                !bounds.isEmpty, bounds.insetBy(dx: -2, dy: -2).contains(position) {
-                return LocatedWord(text: (text as NSString).substring(with: range), bounds: AXWordLocator.flip(bounds, primaryHeight: primaryHeight))
+                return LocatedWord(text: (text as NSString).substring(with: range), bounds: AXWordLocator.flip(bounds, primaryHeight: primaryHeight),
+                                   context: granularity == .word ? WordContext(in: text, range: range) : nil)
             }
         }
         var origin = CGPoint.zero

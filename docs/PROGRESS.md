@@ -20,6 +20,8 @@
 - [x] **Phase 18**: Power saving (sleep suspend, frame-sequence skip, low-fps audio stream, Low Power Mode), fluidity (`O(1)` LRU cache + clear UI, off-main-thread AX, 90ms fade-in), and convenience (`⌘⇧C` quick copy, `⌘`-hover full-line translation)
 - [x] **Phase 19**: Architecture refactor (`TransterCore` / `TransterPlatform` / `Transter` 3-layer split, library-only `TransterTests`, feature subfolders, `HoverController`/`RegionController`/`SubtitleController` decomposition, updated `AGENTS.md` + `docs/ARCHITECTURE.md`, CI workflow, git-count build versioning, single launcher script)
 
+- [x] **Phase 20** · 1.1.0 offline dictionary, local phrase matching and sense ranking, expandable and pinnable word cards, pronunciation and saved words.
+
 ## Verification Log
 *(Codex CLI: append phase completion notes, test outputs, and manual verification reminders below.)*
 
@@ -118,9 +120,22 @@
 - 完整 Xcode 工具链下 Debug / Release 构建零警告零错误，全部 56 项单元测试通过，打包、`plutil -lint` 与 `codesign --verify --deep --strict` 均通过。
 - 新增 `scripts/package_release.sh`，一键执行全量单测、Release 打包签名与校验，并在 `build/release/` 下生成带 `/Applications` 拖拽软链的 `.dmg`、保留签名的 `.zip` 及 `SHA256SUMS.txt`（默认版本 `1.0.0`）。
 
+### 阶段 20 · 2026-12-13 · 1.1.0 悬停查词
+
+- 打包时校验 ECDICT 固定版本的 SHA-256，生成只读 SQLite 数据库和词形反查索引。源文件 770,611 条记录，含短语、变形和无中文释义的记录。应用包包含数据库及来源与许可说明，无需运行时下载。
+- 辅助功能与 OCR 复用取词时的相邻文字。本机匹配 2–5 个词的连续短语，合并内置专业术语、词形原形及系统词典，按词性显示。仅将无语境的基础词条缓存在内存，查词未命中时沿用原引擎。增加单词本、本机英美发音、悬停展开和短按 ⇧ 固定。
+- 使用完整 Xcode 工具链在全新 SwiftPM 构建目录验证 Debug 测试和 Release 编译，零警告、零错误。68 项测试通过，覆盖变形、词典格式、平台专名、语境切换、旧缓存隔离、OCR 复用、短按 ⇧ 和单词本持久化。内置数据库完整性检查通过，两个查询均使用主键。16 个预热键轮询 1,000 次，SQLite 单条读取 P95 约 0.012 ms，不含取词、语言分析和界面绘制。
+- 安装初版核查悬浮窗时发现 `Xcode` 释义为“这是”。修订版过滤说明性文字中的残缺短语，补充开发工具和平台专名，保留 `Swift`、`Python` 等普通词义。也支持指向 `took into account` 的末词时识别动词原形。
+- 使用独立测试程序检查浅色、深色和长词卡。离屏面板验证精简 → 展开 → 固定 → 关闭，固定时可交互、不抢键盘焦点，整行模式保持穿透。英美系统语音分别合成到音频缓冲区。桌面实际操作另列于下方。
+- 最终 DMG 与 ZIP 的 SHA-256、解包后签名、Info.plist、数据库和可执行文件均通过核验。1.0.0 与 1.1.0 的签名要求相同。通过 `./scripts/install_app.sh --prebuilt` 安装到 `/Applications/Transter.app`，与构建产物逐文件比较一致。关闭旧目录进程后核实仅安装版运行。指向安装版词库重跑 68 项测试全部通过。修订后的 Release 查词实测 `Xcode` 返回“苹果平台集成开发环境”。最终桌面窗口读取超时，未据此确认各项系统授权。
+
 ## Manual Verification
 
 以下项目待在图形桌面执行。
+
+- [ ] 1.1.0 · 从“应用程序”打开 Transter。在「权限检测…」核实现有授权状态。在编辑器和图片中分别对比 `train a model` 与 `take the train`，以及 `bank account` 与 `river bank`。在断网环境下查 `went`、`studies`、`covariance`、`tokenizer`，复核词形、术语和例句。
+- [ ] 1.1.0 · 验证停留 0.8 秒展开，普通卡点击穿透，短按 ⇧ 固定后滚动、复制、切换美式/英式朗读、收藏和关闭。检查 Shift 输入大写、⌘⇧ 快捷键不会误固定，⌥ 模式与 ⌘ 整行翻译仍可切换。在副屏边缘、大字号、切换 Space 和锁屏恢复时复核。
+- [ ] 1.1.0 · 在「我的单词本…」以中英文搜索，重启后确认收藏保留并能取消收藏。并行运行区域翻译、音频字幕时确认浮窗没有被自己采集。
 
 - [ ] 在屏幕四边交替显示长短卡片与多块覆盖译文，核对换行末字及底部扩展。在大号标题上悬停查看长释义，再用连续双语长字幕核对末行。
 

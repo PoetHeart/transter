@@ -1,0 +1,5 @@
+Transter uses an indexed subset of the fields in ECDICT by Linwei.
+https://github.com/skywind3000/ECDICT/tree/82c9872576b23118d7c42e920c11beb77f510ae2
+Source: ecdict.csv (SHA-256 1a6947e04785db63613a92e14903cdae7954f7e84860b10e68e5c7cbb3f9c3cf)
+The SQLite database contains headwords, pronunciation, Chinese glosses, inflections
+and a reverse inflection index. See ECDICT-LICENSE.txt for the MIT license.

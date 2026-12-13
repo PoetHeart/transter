@@ -12,10 +12,12 @@ public enum HoverLookupGranularity: Sendable {
 public struct LocatedWord: Sendable {
     public let text: String
     public let bounds: CGRect
+    public let context: WordContext?
 
-    public init(text: String, bounds: CGRect) {
+    public init(text: String, bounds: CGRect, context: WordContext? = nil) {
         self.text = text
         self.bounds = bounds
+        self.context = context
     }
 }
 

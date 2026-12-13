@@ -61,6 +61,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         hoverItem.target = target
         hoverItem.keyEquivalent = "h"
         hoverItem.keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(withTitle: "我的单词本…", action: #selector(target.showWordBook), keyEquivalent: "").target = target
         exclusion.action = #selector(target.toggleExclusion(_:))
         exclusion.target = target
         menu.addItem(exclusion)
