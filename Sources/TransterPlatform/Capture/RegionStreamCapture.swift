@@ -9,11 +9,17 @@ final class RegionFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     private var image: SendableCGImage?
     private var stopped = false
     private var frameSequence: UInt64 = 0
+    let (events, signal) = AsyncStream<UInt64>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
     func latest() -> SendableCGImage? { lock.withLock { stopped ? nil : image } }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
+        finish()
+    }
+
+    func finish() {
         lock.withLock { stopped = true; image = nil }
+        signal.finish()
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -22,7 +28,7 @@ final class RegionFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
               let raw = attachments.first?[.status] as? Int else { return }
         if raw == SCFrameStatus.idle.rawValue { return }
         guard raw == SCFrameStatus.complete.rawValue, let buffer = sampleBuffer.imageBuffer else {
-            lock.withLock { image = nil }
+            publish(nil)
             return
         }
         let frame = CIImage(cvPixelBuffer: buffer)
@@ -32,10 +38,13 @@ final class RegionFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     }
 
     func publish(_ copy: CGImage?) {
-        lock.withLock {
-            frameSequence += 1
+        let sequence: UInt64? = lock.withLock {
+            guard !stopped else { return nil }
+            frameSequence &+= 1
             image = copy.map { SendableCGImage($0, frameSequence: frameSequence) }
+            return frameSequence
         }
+        if let sequence { signal.yield(sequence) }
     }
 }
 
@@ -46,7 +55,7 @@ protocol RegionStreaming: ScreenCapturing {
 
 extension ScreenCapturer: RegionStreaming {}
 
-public actor RegionStreamCapture: ScreenCapturing {
+public actor RegionStreamCapture: FrameEventSource {
     private let screenshots: any RegionStreaming
     private var started = false
     private var stopped = false
@@ -84,10 +93,16 @@ public actor RegionStreamCapture: ScreenCapturing {
         return try await screenshots.capture(region: region, excludingWindowIDs: ids)
     }
 
+    package func frameEvents(region: ScreenRegion, excluding ids: Set<CGWindowID>) -> AsyncStream<UInt64>? {
+        guard !stopped, selection == region, excluded == ids else { return nil }
+        return frames?.events
+    }
+
     public func stop() async {
         stopped = true
         let active = stream
         stream = nil
+        frames?.finish()
         frames = nil
         if let active { await screenshots.stopStream(active) }
     }

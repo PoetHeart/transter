@@ -189,3 +189,28 @@ private let databaseURL: URL? = {
         }
     }
 }
+
+@Test func dictionaryEvictsOnlyColdEntriesAndTrimsUnderPressure() async throws {
+    let lru = LRUCache<String, Int>(capacity: 3)
+    for (i, word) in ["fish", "cold", "word"].enumerated() { lru.set(i, for: word) }
+    #expect(lru.get("fish") == 0)
+    lru.set(3, for: "cat")
+    #expect(lru.mapOldestFirst { key, _ in key } == ["word", "fish", "cat"])
+    lru.trim(to: 1)
+    #expect(lru.get("cat") == 3 && lru.get("fish") == nil)
+    let dictionary = OfflineDictionary(url: nil, useSystem: false)
+    for i in 0..<513 { _ = await dictionary.lookup("Word_\(i)", context: nil) }
+    #expect(await dictionary.cachedCount == 512)
+    await dictionary.releaseCaches(critical: false)
+    #expect(await dictionary.cachedCount == 128)
+    await dictionary.releaseCaches(critical: true)
+    #expect(await dictionary.cachedCount == 0)
+    #expect(await dictionary.lookup("train", context: context("train","train a model"))?.recommended == "训练")
+}
+
+@Test(.enabled(if: databaseURL != nil)) func databaseReopensAfterCriticalPressure() async throws {
+    let dictionary = OfflineDictionary(url: databaseURL, useSystem: false)
+    let before = try #require(await dictionary.lookup("children", context: nil))
+    await dictionary.releaseCaches(critical: true)
+    #expect(await dictionary.lookup("children", context: nil) == before)
+}

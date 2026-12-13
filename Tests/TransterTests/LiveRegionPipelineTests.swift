@@ -137,3 +137,59 @@ private actor SuspendedCapture: ScreenCapturing {
         #expect(await ocr.count == expected)
     }
 }
+
+private actor EventCapture: FrameEventSource {
+    private let (events, signal) = AsyncStream<UInt64>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    private var image: SendableCGImage
+    private(set) var count = 0
+
+    init(_ frame: SendableCGImage) {
+        image = .init(frame.cgImage, frameSequence: 1)
+        signal.yield(1)
+    }
+
+    func frameEvents(region: ScreenRegion, excluding: Set<CGWindowID>) -> AsyncStream<UInt64>? { events }
+    func capture(region: ScreenRegion, excludingWindowIDs: Set<CGWindowID>) -> SendableCGImage {
+        count += 1
+        return image
+    }
+    func change(_ frame: SendableCGImage) {
+        image = .init(frame.cgImage, frameSequence: 2)
+        signal.yield(2)
+    }
+    func stop() { signal.finish() }
+
+    func waitFor(_ captures: Int) async throws {
+        let end = ContinuousClock.now.advanced(by: .seconds(2))
+        while count < captures && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(count >= captures)
+    }
+}
+
+@Test func eventPipelineSleepsOnStaticFramesAndResumesOnChangeOrFailure() async throws {
+    let source = EventCapture(try pattern(reverse: false))
+    let ocr = OCR()
+    let pipeline = LiveRegionPipeline(capture: source, ocr: ocr, translator: StubTranslator(),
+                                      language: LanguageDetector(), cache: TranslationCache(storageURL: nil))
+    let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
+    let runner = Task {
+        await pipeline.run(region: region, excluding: [], target: "zh-Hans", interval: 0.01,
+                           update: { _ in }, failure: { error in Issue.record(error) })
+    }
+    defer { runner.cancel() }
+    try await source.waitFor(1)
+    try await Task.sleep(for: .milliseconds(90))
+    #expect(await source.count == 1)
+    await source.change(try pattern(reverse: true))
+    try await source.waitFor(2)
+    try await Task.sleep(for: .milliseconds(65))
+    #expect(await source.count == 2)
+    #expect(await ocr.count == 2)
+    // Stream closure must return to screenshot polling even if the last frame was static.
+    await source.stop()
+    try await source.waitFor(4)
+    await pipeline.stop()
+    await runner.value
+    #expect(await ocr.count == 2)
+}

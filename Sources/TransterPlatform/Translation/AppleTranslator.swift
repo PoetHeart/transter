@@ -21,6 +21,11 @@ public actor AppleTranslator: Translator {
     }
     private var installed: [Pair: InstalledPair] = [:]
 
+    public func releaseIdleSessions() {
+        // An in-flight translation keeps its own lease until it returns.
+        installed.removeAll()
+    }
+
     // Access is exclusive: a batch takes the lease out of the slot before using the session.
     private struct SessionLease: @unchecked Sendable {
         let session: TranslationSession

@@ -3,7 +3,12 @@ import Foundation
 public struct TranscriptSegment: Sendable {
     public let text: String
     public let isFinal: Bool
-    public init(_ text: String, isFinal: Bool) { self.text = text; self.isFinal = isFinal }
+    public let audioRange: Range<TimeInterval>?
+    public init(_ text: String, isFinal: Bool, audioRange: Range<TimeInterval>? = nil) {
+        self.text = text
+        self.isFinal = isFinal
+        self.audioRange = audioRange
+    }
 }
 
 public struct SubtitleEntry: Identifiable, Sendable {
@@ -15,6 +20,7 @@ public struct SubtitleEntry: Identifiable, Sendable {
 
 public actor LiveAudioSubtitlePipeline {
     private var entries: [SubtitleEntry] = []
+    private var lastFinalRange: Range<TimeInterval>?
     private let translator: any Translator
     private let cache: TranslationCache
     private let source: String
@@ -27,8 +33,18 @@ public actor LiveAudioSubtitlePipeline {
     }
 
     public func receive(_ segment: TranscriptSegment) -> [SubtitleEntry] {
+        receiveIfChanged(segment) ?? entries
+    }
+
+    public func receiveIfChanged(_ segment: TranscriptSegment) -> [SubtitleEntry]? {
         let text = TranslationCache.normalize(segment.text)
-        guard !text.isEmpty else { return entries }
+        guard !text.isEmpty else { return nil }
+        if let last = entries.last, last.original == text, last.isFinal == segment.isFinal {
+            // Distinct utterances can have identical text. Only deduplicate finals
+            // when the recognizer also identifies the same span of audio.
+            if !segment.isFinal || (segment.audioRange != nil && segment.audioRange == lastFinalRange) { return nil }
+        }
+        lastFinalRange = segment.isFinal ? segment.audioRange : nil
         if entries.last?.isFinal == false { entries.removeLast() }
         let entry = SubtitleEntry(original: text, isFinal: segment.isFinal)
         entries.append(entry)

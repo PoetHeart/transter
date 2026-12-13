@@ -9,20 +9,25 @@ public actor ScreenCapturer: ScreenCapturing {
     private var filters: [FilterKey: (filter: SCContentFilter, expires: ContinuousClock.Instant)] = [:]
 
     public init() {}
+    public func releaseCachedFilters() { filters.removeAll() }
+
     public func capture(region: ScreenRegion, excludingWindowIDs: Set<CGWindowID>) async throws -> SendableCGImage {
         let key = FilterKey(display: region.displayID, excluded: excludingWindowIDs)
         func screenshot() async throws -> SendableCGImage {
             try Task.checkCancellation()
             do {
                 let filter = try await filter(display: region.displayID, excluding: excludingWindowIDs)
+                try Task.checkCancellation()
                 let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: Self.configuration(region))
                 return SendableCGImage(image)
             } catch {
+                try Task.checkCancellation()
                 filters.removeValue(forKey: key)
                 throw error
             }
         }
         do { return try await screenshot() }
+        catch is CancellationError { throw CancellationError() }
         catch { return try await screenshot() }
     }
 

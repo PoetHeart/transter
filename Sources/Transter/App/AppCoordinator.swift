@@ -18,6 +18,7 @@ final class AppCoordinator: NSObject, ObservableObject {
     private let regionController: RegionController
     private let subtitleController: SubtitleController
     private var sleepState = SleepSuspendState()
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     private var recentTranslation = RecentTranslation()
     private var settingsWindow: NSWindow?
     private let book = WordBook()
@@ -199,6 +200,16 @@ final class AppCoordinator: NSObject, ObservableObject {
     }
 
     private func observePower() {
+        pressure.setEventHandler { [weak self] in
+            guard let self else { return }
+            let critical = pressure.data.contains(.critical)
+            Task {
+                await hoverController.releaseCaches(critical: critical)
+                await capturer.releaseCachedFilters()
+                if critical { await apple.releaseIdleSessions() }
+            }
+        }
+        pressure.activate()
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification,
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.screensDidWakeNotification,

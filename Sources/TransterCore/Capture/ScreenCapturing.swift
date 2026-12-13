@@ -17,3 +17,10 @@ public struct SendableCGImage: @unchecked Sendable {
 public protocol ScreenCapturing: Sendable {
     func capture(region: ScreenRegion, excludingWindowIDs: Set<CGWindowID>) async throws -> SendableCGImage
 }
+
+/// A region stream already throttles frames at the requested interval.
+/// Signals carry no images. The consumer pulls just the newest frame.
+package protocol FrameEventSource: ScreenCapturing {
+    func frameEvents(region: ScreenRegion, excluding: Set<CGWindowID>) async -> AsyncStream<UInt64>?
+    func stop() async
+}

@@ -21,3 +21,19 @@ package struct ShiftTap {
         return time - began.time <= 0.35 && began.keyDowns == keyDowns
     }
 }
+
+/// One waiter follows the latest meaningful movement throughout a mouse burst.
+package struct HoverDwell {
+    package enum Action { case ignore, extend, start }
+    private var anchor: CGPoint?
+    package private(set) var deadline: ContinuousClock.Instant?
+    package init() {}
+
+    package mutating func move(to point: CGPoint, now: ContinuousClock.Instant, delay: Duration, force: Bool) -> Action {
+        if !force, let anchor, hypot(point.x - anchor.x, point.y - anchor.y) < 3 { return .ignore }
+        let action: Action = deadline == nil ? .start : .extend
+        anchor = point
+        deadline = now.advanced(by: delay)
+        return action
+    }
+}

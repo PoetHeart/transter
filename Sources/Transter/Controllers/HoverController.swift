@@ -44,6 +44,13 @@ final class HoverController {
         monitor.tooltip.style = style
     }
 
+    func releaseCaches(critical: Bool) async {
+        monitor.tooltip.releaseCachedViews()
+        await engine?.releaseCachedRecognition()
+        await dictionary.releaseCaches(critical: critical)
+        if critical, engine != nil { await apple.releaseIdleSessions() }
+    }
+
     func rebuildEngine(translator: any Translator) {
         engine = HoverWordEngine(
             capture: capturer,

@@ -26,9 +26,34 @@ public protocol AccessibilityWordReading: Sendable {
 }
 
 public enum AXWordLocator {
+    /// AX positions and ranges are offsets in UTF-16, including in documents with emoji.
+    package static func window(at index: Int, length: Int) -> NSRange? {
+        guard index >= 0, index < length else { return nil }
+        let start = max(0, index - 256)
+        return NSRange(location: start, length: index - start + min(256, length - index))
+    }
+
+    /// A clipped word (or insufficient context for ranking) requires a wider read.
+    package static func containsContext(_ match: NSRange, in window: NSRange, length: Int) -> Bool {
+        (window.location == 0 || match.location >= 100) &&
+            (NSMaxRange(window) == length || window.length - NSMaxRange(match) >= 100)
+    }
+
     public static func range(in text: String, at index: Int) -> NSRange? {
-        EnglishWordExtractor.ranges(in: text).lazy.map { NSRange($0, in: text) }
-            .first { NSLocationInRange(index, $0) }
+        let source = text as NSString
+        guard var slice = window(at: index, length: source.length) else { return nil }
+        while true {
+            let part = slice.length == source.length ? text : source.substring(with: slice)
+            guard let match = EnglishWordExtractor.ranges(in: part).lazy.map({ NSRange($0, in: part) })
+                .first(where: { NSLocationInRange(index - slice.location, $0) }) else { return nil }
+            if containsContext(match, in: slice, length: source.length) {
+                return NSRange(location: slice.location + match.location, length: match.length)
+            }
+            // Rare long identifiers may run through one or both edges of the slice.
+            let left = max(0, slice.location - slice.length)
+            let right = NSMaxRange(slice) + min(slice.length, source.length - NSMaxRange(slice))
+            slice = NSRange(location: left, length: right - left)
+        }
     }
 
     package static func isEnglishLine(_ text: String) -> Bool {

@@ -66,3 +66,26 @@ private actor StreamBackend: RegionStreaming {
     #expect(await backend.screenshots == 1)
     await capture.stop()
 }
+
+@Test func frameEventsOnlyBufferLatestAndStopReleasesWaiter() async throws {
+    let backend = StreamBackend(fails: false)
+    let capture = RegionStreamCapture(backend: backend)
+    let rect = CGRect(x: 0, y: 0, width: 32, height: 32)
+    let region = try #require(CoordinateConverter.region(selection: rect, screen: rect, displayID: 1, scale: 1))
+    await capture.start(region: region, excluding: [7, 8], interval: 0.3)
+    #expect(await capture.frameEvents(region: region, excluding: [7]) == nil)
+    let events = try #require(await capture.frameEvents(region: region, excluding: [7, 8]))
+    let frames = try #require(await backend.frames)
+    let image = try await capture.capture(region: region, excludingWindowIDs: [7, 8])
+    for _ in 1...100 { frames.publish(image.cgImage) }
+    var iterator = events.makeAsyncIterator()
+    #expect(await iterator.next() == 100)
+    frames.publish(nil)
+    #expect(await iterator.next() == 101)
+    let fallback = try await capture.capture(region: region, excludingWindowIDs: [7, 8])
+    #expect(fallback.frameSequence == nil)
+    await capture.stop()
+    #expect(await iterator.next() == nil)
+    frames.publish(image.cgImage)
+    #expect(frames.latest() == nil)
+}

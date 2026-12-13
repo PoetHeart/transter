@@ -81,6 +81,10 @@ final class DictionaryDatabase {
         sqlite3_close(connection)
     }
 
+    func releaseCachedPages() {
+        sqlite3_db_release_memory(connection)
+    }
+
     private func read<T>(_ query: OpaquePointer, key: String, result: () -> T?) -> T? {
         key.withCString { buffer -> T? in
             defer {

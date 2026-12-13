@@ -9,8 +9,8 @@ final class HoverMonitor {
     private var globalMonitor: Any?
     private var localMonitor: Any?
     var isMonitoring: Bool { globalMonitor != nil || localMonitor != nil }
-    private var pending: DispatchWorkItem?
-    private var scheduledAt: CGPoint?
+    private var dwell = HoverDwell()
+    private var mayHaveRecognition = false
     private var lookupTask: Task<Void, Never>?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var invalidate: (() -> Void)?
@@ -28,23 +28,31 @@ final class HoverMonitor {
         localMonitor = nil
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
-        invalidate?()
+        invalidateOnce()
         invalidate = nil
         dismiss()
+    }
+
+    private func invalidateOnce() {
+        guard mayHaveRecognition else { return }
+        mayHaveRecognition = false
+        invalidate?()
     }
 
     private func cancelLookup() {
         tooltip.cancelExpansion()
         shiftTap = ShiftTap()
-        pending?.cancel()
-        pending = nil
-        scheduledAt = nil
+        dwell = HoverDwell()
         lookupTask?.cancel()
         lookupTask = nil
     }
 
     private func dismiss() {
         cancelLookup()
+        hideCard()
+    }
+
+    private func hideCard() {
         if displayedWord != nil {
             displayedWord = nil
             tooltip.hide()
@@ -62,7 +70,7 @@ final class HoverMonitor {
             let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.dismiss()
-                    self?.invalidate?()
+                    self?.invalidateOnce()
                 }
             }
             observers.append((center, token))
@@ -97,7 +105,7 @@ final class HoverMonitor {
                 schedule(settings: settings, lookup: lookup, failure: failure)
             } else {
                 dismiss()
-                invalidate()
+                invalidateOnce()
             }
         }
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handle)
@@ -114,43 +122,45 @@ final class HoverMonitor {
             return
         }
         if !force, displayedWord?.contains(cursor) == true { return }
-        if !force, let scheduledAt, hypot(cursor.x - scheduledAt.x, cursor.y - scheduledAt.y) < 3 { return }
-        // A modifier change over the visible result can replace its content in place.
-        if force, displayedWord?.contains(cursor) == true { cancelLookup() }
-        else { dismiss() }
-        scheduledAt = cursor
-        let item = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.scheduledAt = nil
-            self.pending = nil
+        let action = dwell.move(to: cursor, now: .now, delay: .seconds(settings.hoverDelay), force: force)
+        guard action != .ignore else { return }
+        if !force || displayedWord?.contains(cursor) != true { hideCard() }
+        guard action == .start else { return }
+        tooltip.cancelExpansion()
+        shiftTap = ShiftTap()
+        lookupTask?.cancel()
+        lookupTask = Task { @MainActor [weak self] in
+            while let deadline = self?.dwell.deadline, deadline > .now {
+                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            dwell = HoverDwell()
             let cursor = NSEvent.mouseLocation
             let granularity: HoverLookupGranularity = NSEvent.modifierFlags.contains(.command) ? .line : .word
-            self.lookupTask = Task { @MainActor in
-                var didShow = false
-                defer {
-                    if !didShow && !Task.isCancelled { self.dismiss() }
-                }
-                do {
-                    guard !NSApp.isActive || NSApp.keyWindow == nil,
-                          !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
-                          let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }),
-                          let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
-                          let area = CoordinateConverter.hoverRegion(cursor: cursor, screen: screen.frame,
-                                                                    displayID: id, scale: screen.backingScaleFactor, granularity: granularity),
-                          let hit = try await lookup(area.region, area.cursorInRegion, granularity) else { return }
-                    try Task.checkCancellation()
-                    guard !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor,
-                          !settings.hoverRequireOptionKey || NSEvent.modifierFlags.contains(.option) else { return }
-                    didShow = true
-                    self.displayedWord = hit.wordScreenRect
-                    self.onTranslation?(hit.translation)
-                    self.tooltip.show(hit, in: screen.visibleFrame)
-                } catch {
-                    if !Task.isCancelled { failure(error) }
-                }
+            var didShow = false
+            defer {
+                if !didShow && !Task.isCancelled { self.dismiss() }
+            }
+            do {
+                mayHaveRecognition = true
+                guard !NSApp.isActive || NSApp.keyWindow == nil,
+                      !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor, NSEvent.pressedMouseButtons == 0,
+                      let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }),
+                      let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+                      let area = CoordinateConverter.hoverRegion(cursor: cursor, screen: screen.frame,
+                                                                displayID: id, scale: screen.backingScaleFactor, granularity: granularity),
+                      let hit = try await lookup(area.region, area.cursorInRegion, granularity) else { return }
+                try Task.checkCancellation()
+                guard !settings.excludes(NSWorkspace.shared.frontmostApplication?.bundleIdentifier), NSEvent.mouseLocation == cursor,
+                      !settings.hoverRequireOptionKey || NSEvent.modifierFlags.contains(.option) else { return }
+                didShow = true
+                self.displayedWord = hit.wordScreenRect
+                self.onTranslation?(hit.translation)
+                self.tooltip.show(hit, in: screen.visibleFrame)
+            } catch {
+                if !Task.isCancelled { failure(error) }
             }
         }
-        pending = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + settings.hoverDelay, execute: item)
     }
 }

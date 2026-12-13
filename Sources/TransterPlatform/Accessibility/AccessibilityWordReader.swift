@@ -1,28 +1,39 @@
 import ApplicationServices
 import Foundation
+import os
 import TransterCore
 
 public struct AccessibilityWordReader: AccessibilityWordReading {
     public init() {}
     public func locate(at point: CGPoint, granularity: HoverLookupGranularity) async -> LocatedWord? {
-        await withCheckedContinuation { continuation in
-            Self.queue.async { continuation.resume(returning: Self.read(point, granularity: granularity)) }
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                Self.queue.async {
+                    continuation.resume(returning: Self.read(point, granularity: granularity) {
+                        cancelled.withLock { $0 }
+                    })
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
         }
     }
     private static let queue = DispatchQueue(label: "Transter.accessibility", qos: .userInitiated, attributes: .concurrent)
-    private static func read(_ point: CGPoint, granularity: HoverLookupGranularity) -> LocatedWord? {
-        guard AXIsProcessTrusted() else { return nil }
+    private static func read(_ point: CGPoint, granularity: HoverLookupGranularity, cancelled: () -> Bool) -> LocatedWord? {
+        guard !cancelled(), AXIsProcessTrusted() else { return nil }
         let primaryHeight = CGDisplayBounds(CGMainDisplayID()).height
         var position = AXWordLocator.flip(CGRect(origin: point, size: .zero), primaryHeight: primaryHeight).origin
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.4)
         var hit: AXUIElement?
         guard AXUIElementCopyElementAtPosition(system, Float(position.x), Float(position.y), &hit) == .success,
-              let element = hit else { return nil }
+              let element = hit, !cancelled() else { return nil }
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, pid != getpid() else { return nil }
         AXUIElementSetMessagingTimeout(element, 0.4)
         func attribute(_ name: String, _ parameter: CFTypeRef? = nil) -> CFTypeRef? {
+            guard !cancelled() else { return nil }
             var value: CFTypeRef?
             if let parameter {
                 guard AXUIElementCopyParameterizedAttributeValue(element, name as CFString, parameter, &value) == .success else { return nil }
@@ -48,13 +59,36 @@ public struct AccessibilityWordReader: AccessibilityWordReading {
             }
             return AXWordLocator.lineRange(in: text, at: index)
         }
+        // Prefer a bounded AX read in document editors. Providers without ranged text
+        // still use the original value/title path with a bounded local word search.
+        var checkedValue = false
+        var fullValue: String?
+        func textHit(at index: Int) -> (text: String, local: NSRange, offset: Int)? {
+            checkedValue = true
+            if granularity == .word,
+               let count = (attribute(kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue,
+               count > 512, let window = AXWordLocator.window(at: index, length: count) {
+                var request = CFRange(location: window.location, length: window.length)
+                if let arg = AXValueCreate(.cfRange, &request),
+                   let text = attribute(kAXStringForRangeParameterizedAttribute, arg) as? String,
+                   text.utf16.count == window.length {
+                    // A valid slice with no word is conclusive even for a very long document.
+                    guard let local = AXWordLocator.range(in: text, at: index - window.location) else { return nil }
+                    if AXWordLocator.containsContext(local, in: window, length: count) {
+                        return (text, local, window.location)
+                    }
+                }
+            }
+            fullValue = attribute(kAXValueAttribute) as? String
+            guard let text = fullValue, let local = range(in: text, at: index) else { return nil }
+            return (text, local, 0)
+        }
         var character = CFRange()
         var bounds = CGRect.zero
         if let parameter = AXValueCreate(.cgPoint, &position),
            extract(attribute(kAXRangeForPositionParameterizedAttribute, parameter), .cfRange, &character),
-           let text = attribute(kAXValueAttribute) as? String,
-           let range = range(in: text, at: character.location) {
-            var cfRange = CFRange(location: range.location, length: range.length)
+           let (text, range, offset) = textHit(at: character.location) {
+            var cfRange = CFRange(location: offset + range.location, length: range.length)
             if let arg = AXValueCreate(.cfRange, &cfRange),
                extract(attribute(kAXBoundsForRangeParameterizedAttribute, arg), .cgRect, &bounds),
                !bounds.isEmpty, bounds.insetBy(dx: -2, dy: -2).contains(position) {
@@ -64,7 +98,8 @@ public struct AccessibilityWordReader: AccessibilityWordReading {
         }
         var origin = CGPoint.zero
         var size = CGSize.zero
-        guard let title = (attribute(kAXTitleAttribute) ?? attribute(kAXValueAttribute)) as? String,
+        guard !cancelled(), let title = (attribute(kAXTitleAttribute) as? String)
+                ?? (checkedValue ? fullValue : attribute(kAXValueAttribute) as? String),
               (granularity == .line ? AXWordLocator.lineRange(in: title, at: 0)?.length == title.utf16.count :
                 title.utf16.count <= 64 && EnglishWordExtractor.ranges(in: title).first == title.startIndex..<title.endIndex),
               extract(attribute(kAXPositionAttribute), .cgPoint, &origin),

@@ -44,7 +44,10 @@ package struct AppleSpeechTranscriber: SpeechTranscribing {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
                     for try await result in module.results {
-                        emit(TranscriptSegment(String(result.text.characters), isFinal: result.isFinal))
+                        let start = result.range.start.seconds
+                        let end = result.range.end.seconds
+                        let span = start.isFinite && end.isFinite && end > start ? start..<end : nil
+                        emit(TranscriptSegment(String(result.text.characters), isFinal: result.isFinal, audioRange: span))
                     }
                 }
                 group.addTask {

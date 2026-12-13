@@ -34,5 +34,8 @@ final class OverlayPanel: OverlayPresenting {
         panel.orderFrontRegardless()
     }
 
-    func hide() { panel.orderOut(nil) }
+    func hide() {
+        panel.orderOut(nil)
+        host.rootView = OverlayView(blocks: [], style: OverlayStyle(), width: 1, minimumHeight: 0)
+    }
 }

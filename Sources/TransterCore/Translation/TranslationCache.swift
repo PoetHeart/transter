@@ -10,20 +10,7 @@ public actor TranslationCache {
         }
     }
     public static func normalize(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-    // Nodes are exclusively owned by this actor. The dictionary retains each node.
-    private final class Node {
-        let key: Key
-        var value: String
-        weak var older: Node?
-        weak var newer: Node?
-        init(_ key: Key, _ value: String) {
-            self.key = key
-            self.value = value
-        }
-    }
-    private var values: [Key: Node] = [:]
-    private var oldest: Node?
-    private var newest: Node?
+    private let values = LRUCache<Key, String>(capacity: 5000)
     private var observers: [UUID: AsyncStream<Int>.Continuation] = [:]
 
     public func counts() -> AsyncStream<Int> {
@@ -43,85 +30,84 @@ public actor TranslationCache {
     public static let defaultURL = URL.applicationSupportDirectory.appending(path: "Transter/translation_cache.json")
     private let storageURL: URL?
     private var pending: Task<Void, Never>?
+    private var batch = CacheWriteBatch()
+    private var dirty = false
+
     public init(storageURL: URL? = defaultURL) {
         self.storageURL = storageURL
         if let storageURL, let data = try? Data(contentsOf: storageURL),
            let records = try? JSONDecoder().decode([Record].self, from: data) {
-            for record in records.suffix(5000) where values[record.key] == nil {
-                let node = Node(record.key, record.value)
-                values[record.key] = node
-                node.older = newest
-                newest?.newer = node
-                newest = node
-                if oldest == nil { oldest = node }
+            for record in records.suffix(5000) {
+                values.set(record.value, for: record.key)
             }
         }
     }
+
     private func scheduleWrite() {
         guard storageURL != nil else { return }
-        pending?.cancel()
-        pending = Task {
-            do { try await Task.sleep(for: .seconds(2)); try flush() }
-            catch is CancellationError {}
+        dirty = true
+        batch.changed(at: .now)
+        guard pending == nil else { return }
+        pending = Task(priority: .utility) {
+            while let deadline = batch.deadline, deadline > .now {
+                do { try await Task.sleep(until: deadline, tolerance: .milliseconds(200), clock: .continuous) }
+                catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            do { try flush() }
             catch { NSLog("Transter 缓存保存失败：%@", error.localizedDescription) }
         }
     }
+
     public func flush() throws {
         pending?.cancel()
         pending = nil
-        guard let storageURL else { return }
-        var records: [Record] = []
-        var cursor = oldest
-        while let node = cursor {
-            records.append(Record(key: node.key, value: node.value))
-            cursor = node.newer
-        }
+        batch = CacheWriteBatch()
+        guard let storageURL, dirty else { return }
+        let records = values.mapOldestFirst { Record(key: $0, value: $1) }
         try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(records).write(to: storageURL, options: .atomic)
+        dirty = false
     }
+
     public var count: Int { values.count }
+
     public func get(_ text: String, target: String) -> String? {
-        let key = Key(text, target)
-        guard let node = values[key] else { return nil }
-        promote(node)
-        return node.value
+        get(Key(text, target))
     }
+
+    private func get(_ key: Key) -> String? {
+        let changedOrder = values.newestKey != key
+        guard let value = values.get(key) else { return nil }
+        // Keep recency for the next write or quit, without a timer on a read.
+        if changedOrder { dirty = true }
+        return value
+    }
+
     public func set(_ value: String, for text: String, target: String) {
         let key = Key(text, target)
-        if let node = values[key] {
-            node.value = value
-            promote(node)
-        } else {
-            let node = Node(key, value)
-            values[key] = node
-            append(node)
-            if values.count > 5000, let victim = oldest {
-                oldest = victim.newer
-                oldest?.older = nil
-                values[victim.key] = nil
-            } else { countChanged() }
-        }
+        guard get(key) != value else { return }
+        let before = count
+        values.set(value, for: key)
+        if count != before { countChanged() }
         scheduleWrite()
     }
-    private func promote(_ node: Node) {
-        guard node !== newest else { return }
-        if node === oldest { oldest = node.newer }
-        node.older?.newer = node.newer
-        node.newer?.older = node.older
-        append(node)
-    }
-    private func append(_ node: Node) {
-        node.older = newest
-        node.newer = nil
-        newest?.newer = node
-        newest = node
-        if oldest == nil { oldest = node }
-    }
+
     public func clear() {
-        oldest = nil
-        newest = nil
-        values.removeAll()
+        values.trim(to: 0)
         countChanged()
         scheduleWrite()
+    }
+}
+
+/// Coalesce bursts after two quiet seconds. Continuous subtitles still checkpoint.
+struct CacheWriteBatch {
+    private var limit: ContinuousClock.Instant?
+    private(set) var deadline: ContinuousClock.Instant?
+
+    mutating func changed(at now: ContinuousClock.Instant) {
+        let last = limit ?? now.advanced(by: .seconds(15))
+        limit = last
+        deadline = min(last, now.advanced(by: .seconds(2)))
     }
 }

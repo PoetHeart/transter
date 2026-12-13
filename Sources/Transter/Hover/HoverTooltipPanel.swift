@@ -10,11 +10,6 @@ private final class CardPanel: NSPanel {
 }
 
 @MainActor
-private final class CardHost: NSHostingView<WordCard> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
-@MainActor
 final class HoverTooltipPanel {
     private let panel = CardPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     var windowID: CGWindowID { CGWindowID(panel.windowNumber) }
@@ -22,6 +17,16 @@ final class HoverTooltipPanel {
     private let book: WordBook
     private let lineView = NSView()
     private let label = NSTextField(wrappingLabelWithString: "")
+    private typealias CardHost = WordCardHost<WordCard, MeasurementKey>
+    private var cardHost: CardHost?
+    private struct MeasurementKey: Equatable {
+        let word: String
+        let translation: String
+        let entry: DictionaryEntry?
+        let stage: HoverCardStage
+        let width: CGFloat
+        let fontSize: CGFloat
+    }
     private var displayed: (HoverWordResult, CGRect)?
     private var stage = HoverCardStage.compact
     private var expansion: Task<Void, Never>?
@@ -88,12 +93,13 @@ final class HoverTooltipPanel {
         panel.ignoresMouseEvents = !isPinned
         panel.hasShadow = result.granularity == .word
         if result.granularity == .line {
+            cardHost?.rootView = nil
             lineView.layer?.backgroundColor = NSColor.black.withAlphaComponent(style.opacity).cgColor
             let text = TooltipTextFormatter.attributedText(word: result.word, translation: result.translation, style: style)
             let layout = TooltipLayout(text: text, word: result.wordScreenRect, screen: screen, maximumLines: 0)
             label.attributedStringValue = text
             label.preferredMaxLayoutWidth = layout.labelFrame.width
-            panel.contentView = lineView
+            if panel.contentView !== lineView { panel.contentView = lineView }
             panel.setFrame(layout.frame, display: true)
             label.frame = layout.labelFrame
         } else {
@@ -103,13 +109,16 @@ final class HoverTooltipPanel {
                     [weak self] in self?.onClose?()
                 }
             }
-            let host = CardHost(rootView: card(nil))
-            let ideal = host.fittingSize.height
-            if ideal > layout.maximumHeight { host.rootView = card(layout.maximumHeight) }
-            host.sizingOptions = []
-            panel.contentView = host
-            panel.setFrame(layout.frame(measuredHeight: ideal), display: true)
-            panel.invalidateShadow()
+            let host = cardHost ?? CardHost(rootView: nil)
+            cardHost = host
+            let key = MeasurementKey(word: result.word, translation: result.translation, entry: result.entry,
+                                     stage: stage, width: layout.width, fontSize: style.fontSize)
+            let ideal = host.display(key: isPinned ? nil : key, maximumHeight: layout.maximumHeight, content: card)
+            if panel.contentView !== host { panel.contentView = host }
+            let frame = layout.frame(measuredHeight: ideal)
+            let resized = panel.frame.size != frame.size
+            if panel.frame != frame { panel.setFrame(frame, display: true) }
+            if resized { panel.invalidateShadow() }
         }
     }
 
@@ -119,6 +128,14 @@ final class HoverTooltipPanel {
         stage = .compact
         panel.ignoresMouseEvents = true
         panel.orderOut(nil)
+        cardHost?.rootView = nil
+        label.stringValue = ""
+    }
+
+    func releaseCachedViews() {
+        cardHost?.resetMeasurement()
+        guard displayed == nil else { return }
         panel.contentView = nil
+        cardHost = nil
     }
 }

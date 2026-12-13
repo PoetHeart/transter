@@ -41,5 +41,8 @@ final class SubtitlePanel {
         label.frame = CGRect(x: 18, y: 10, width: labelWidth, height: height - 20)
         panel.orderFrontRegardless()
     }
-    func hide() { panel.orderOut(nil) }
+    func hide() {
+        panel.orderOut(nil)
+        label.stringValue = ""
+    }
 }

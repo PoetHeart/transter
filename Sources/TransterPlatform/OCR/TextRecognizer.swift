@@ -1,14 +1,34 @@
 import Vision
 import TransterCore
 
+/// Vision performs synchronously. The cancellation handler can only request
+/// cancellation, while configuration and results stay on the recognizer actor.
+private final class VisionCancellation: @unchecked Sendable {
+    let request: VNRecognizeTextRequest
+    init(_ request: VNRecognizeTextRequest) { self.request = request }
+    func cancel() { request.cancel() }
+}
+
 public actor TextRecognizer: TextRecognizing {
     public init() {}
-    public func recognize(_ image: SendableCGImage, regionSize: CGSize) throws -> [RecognizedLine] {
+
+    private func perform(_ request: VNRecognizeTextRequest, on image: CGImage) async throws {
+        let cancellation = VisionCancellation(request)
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            do { try VNImageRequestHandler(cgImage: image).perform([request]) }
+            catch { try Task.checkCancellation(); throw error }
+            try Task.checkCancellation()
+        } onCancel: { cancellation.cancel() }
+    }
+
+    public func recognize(_ image: SendableCGImage, regionSize: CGSize) async throws -> [RecognizedLine] {
+        try Task.checkCancellation()
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = true
-        try VNImageRequestHandler(cgImage: image.cgImage).perform([request])
+        try await perform(request, on: image.cgImage)
         return (request.results ?? []).compactMap { observation in
             guard let best = observation.topCandidates(1).first, best.confidence >= 0.25 else { return nil }
             let text = best.string.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -19,17 +39,18 @@ public actor TextRecognizer: TextRecognizing {
 }
 
 extension TextRecognizer: WordRecognizing {
-    public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity = .word) throws -> [RecognizedWord] {
-        let handler = VNImageRequestHandler(cgImage: Self.hoverImage(image.cgImage, regionSize: regionSize))
+    public func recognizeWords(_ image: SendableCGImage, regionSize: CGSize, granularity: HoverLookupGranularity = .word) async throws -> [RecognizedWord] {
+        try Task.checkCancellation()
         let request = VNRecognizeTextRequest()
         request.recognitionLanguages = granularity == .line ? ["en-US", "zh-Hans"] : ["zh-Hans", "en-US"]
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = granularity == .line
-        try handler.perform([request])
+        try await perform(request, on: Self.hoverImage(image.cgImage, regionSize: regionSize))
         let primary = request.results ?? []
         var words: [RecognizedWord] = []
         for observation in primary {
+            try Task.checkCancellation()
             guard let best = observation.topCandidates(1).first else { continue }
             let text = best.string
             if granularity == .line {

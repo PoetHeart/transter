@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import TransterCore
 
 public struct WordCardLayout {
@@ -24,5 +24,30 @@ public struct WordCardLayout {
         let above = word.maxY + 8
         let y = above + height <= screen.maxY ? above : word.minY - height - 8
         return CGRect(x: x, y: max(screen.minY, min(y, screen.maxY - height)), width: width, height: height)
+    }
+}
+
+/// Reuse one host. Cache only an unconstrained height so a different display
+/// or available space can still apply its own scrolling limit.
+@MainActor
+package final class WordCardHost<Content: View, Key: Equatable>: NSHostingView<Content?> {
+    private var measurement: (key: Key, height: CGFloat)?
+
+    package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    package func resetMeasurement() { measurement = nil }
+
+    package func display(key: Key?, maximumHeight: CGFloat, content: (CGFloat?) -> Content) -> CGFloat {
+        if let key, let measurement, measurement.key == key {
+            rootView = content(measurement.height > maximumHeight ? maximumHeight : nil)
+            return measurement.height
+        }
+        // Without intrinsic sizing, a reused NSHostingView reports zero fitting height.
+        if sizingOptions != [.intrinsicContentSize] { sizingOptions = [.intrinsicContentSize] }
+        rootView = content(nil)
+        let ideal = fittingSize.height
+        if let key { measurement = (key, ideal) }
+        if ideal > maximumHeight { rootView = content(maximumHeight) }
+        return ideal
     }
 }

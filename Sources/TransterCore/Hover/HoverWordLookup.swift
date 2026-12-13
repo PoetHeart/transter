@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 
 public struct RecognizedWord: Equatable, Sendable {
@@ -94,11 +95,49 @@ public actor HoverWordEngine {
         let bounds: CGRect
         let context: WordContext?
     }
-    private var spatial: (display: CGDirectDisplayID, granularity: HoverLookupGranularity, expires: ContinuousClock.Instant, words: [ScreenWord])?
+    private struct CachedRecognition {
+        let region: ScreenRegion
+        let excluding: Set<CGWindowID>
+        let granularity: HoverLookupGranularity
+        let signature: ImageSignature?
+        let words: [ScreenWord]
+        var expires: ContinuousClock.Instant
+    }
+
+    /// Hash the complete bitmap, not a perceptual thumbnail. A single changed glyph
+    /// matters. Keep only the digest and OCR boxes, never a screenshot.
+    private struct ImageSignature: Equatable {
+        let width: Int
+        let height: Int
+        let rowBytes: Int
+        let bitmap: UInt32
+        let bits: Int
+        let colorSpace: String
+        let digest: SHA256.Digest
+
+        init?(_ image: CGImage) {
+            guard let name = image.colorSpace?.name, let pixels = image.dataProvider?.data,
+                  CFDataGetLength(pixels) >= image.bytesPerRow * image.height else { return nil }
+            width = image.width
+            height = image.height
+            rowBytes = image.bytesPerRow
+            bitmap = image.bitmapInfo.rawValue
+            bits = image.bitsPerComponent
+            colorSpace = name as String
+            digest = SHA256.hash(data: pixels as Data)
+        }
+    }
+
+    private var spatial: CachedRecognition?
     private var revision: UInt64 = 0
 
     public func invalidateSpatialCache() {
         revision &+= 1
+        spatial = nil
+    }
+
+    public func releaseCachedRecognition() {
+        // Pressure relief must not discard a lookup still in progress.
         spatial = nil
     }
 
@@ -118,32 +157,48 @@ public actor HoverWordEngine {
         try Task.checkCancellation()
         let cursor = CGPoint(x: region.appKitRect.minX + cursorInRegion.x, y: region.appKitRect.maxY - cursorInRegion.y)
         let word: ScreenWord
-        if mode != .ocrOnly, let hit = await axReader?.locate(at: cursor, granularity: granularity) {
+        let axHit = mode == .ocrOnly ? nil : await axReader?.locate(at: cursor, granularity: granularity)
+        try Task.checkCancellation()
+        if let hit = axHit {
             word = ScreenWord(text: hit.text, bounds: hit.bounds, context: hit.context)
         } else if mode == .accessibilityOnly {
             return nil
-        } else if let spatial, spatial.display == region.displayID, spatial.granularity == granularity, spatial.expires > .now,
+        } else if let spatial, spatial.region.displayID == region.displayID, spatial.region.scaleFactor == region.scaleFactor,
+           spatial.excluding == excluding, spatial.granularity == granularity, spatial.expires > .now,
            let hit = HoverWordHitTester.hit(cursor, in: spatial.words, rect: \.bounds) {
             word = hit
         } else {
-            invalidateSpatialCache()
+            revision &+= 1
             let generation = revision
             let image = try await capture.capture(region: region, excludingWindowIDs: excluding)
             try Task.checkCancellation()
+            guard generation == revision else { return nil }
             let size = region.appKitRect.size
-            guard HoverImagePrecheck.hasContrast(image.cgImage, regionSize: size, cursor: cursorInRegion) else { return nil }
-            let words = try await ocr.recognizeWords(image, regionSize: size, granularity: granularity)
-            try Task.checkCancellation()
-            guard revision == generation else { return nil }
-            // Convert local top-left boxes to global bottom-left points once per OCR pass.
-            let globalWords = words.map { item in
-                let r = item.rectInRegion
-                let rect = CGRect(x: region.appKitRect.minX + r.minX, y: region.appKitRect.maxY - r.maxY,
-                                  width: r.width, height: r.height)
-                return ScreenWord(text: item.text, bounds: rect, context: item.context)
+            guard HoverImagePrecheck.hasContrast(image.cgImage, regionSize: size, cursor: cursorInRegion) else {
+                spatial = nil
+                return nil
             }
-            spatial = (region.displayID, granularity, .now.advanced(by: .milliseconds(900)), globalWords)
-            guard let hit = HoverWordHitTester.hit(cursor, in: globalWords, rect: \.bounds) else { return nil }
+            let signature = ImageSignature(image.cgImage)
+            if let previous = spatial, previous.region == region, previous.excluding == excluding,
+               previous.granularity == granularity, let signature, previous.signature == signature {
+                spatial?.expires = .now.advanced(by: .milliseconds(900))
+            } else {
+                spatial = nil
+                try Task.checkCancellation()
+                let words = try await ocr.recognizeWords(image, regionSize: size, granularity: granularity)
+                try Task.checkCancellation()
+                guard revision == generation else { return nil }
+                // Convert local top-left boxes to global bottom-left points once per OCR pass.
+                let globalWords = words.map { item in
+                    let r = item.rectInRegion
+                    let rect = CGRect(x: region.appKitRect.minX + r.minX, y: region.appKitRect.maxY - r.maxY,
+                                      width: r.width, height: r.height)
+                    return ScreenWord(text: item.text, bounds: rect, context: item.context)
+                }
+                spatial = CachedRecognition(region: region, excluding: excluding, granularity: granularity,
+                                            signature: signature, words: globalWords, expires: .now.advanced(by: .milliseconds(900)))
+            }
+            guard let spatial, let hit = HoverWordHitTester.hit(cursor, in: spatial.words, rect: \.bounds) else { return nil }
             word = hit
         }
         try Task.checkCancellation()
@@ -162,6 +217,7 @@ public actor HoverWordEngine {
         if let cached = await cache.get(key, target: namespace) {
             translation = cached
         } else {
+            try Task.checkCancellation()
             let values = try await translator.translate([phrase], from: english, to: language)
             try Task.checkCancellation()
             guard let value = values.first else { throw TranslationFailure.invalidResponse }

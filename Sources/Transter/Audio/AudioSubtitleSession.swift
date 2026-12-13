@@ -47,7 +47,7 @@ final class AudioSubtitleSession {
                     }
                     for try await segment in segments {
                         try Task.checkCancellation()
-                        let rows = await pipeline.receive(segment)
+                        guard let rows = await pipeline.receiveIfChanged(segment) else { continue }
                         guard generation == token else { throw CancellationError() }
                         panel.show(rows)
                         for id in Array(translations.keys) where !rows.contains(where: { $0.id == id }) {

@@ -5,10 +5,29 @@ import TransterCore
 public actor OfflineDictionary: DictionaryLookingUp {
     private let url: URL?
     private let useSystem: Bool
-    private lazy var database = url.flatMap(DictionaryDatabase.init(url:))
-    private let tagger = NLTagger(tagSchemes: [.lemma, .lexicalClass])
+    private var opened = false
+    private var connection: DictionaryDatabase?
+    private var database: DictionaryDatabase? {
+        if !opened {
+            connection = url.flatMap(DictionaryDatabase.init(url:))
+            opened = true
+        }
+        return connection
+    }
+    private var analyzer: NLTagger?
     // Only standalone entries are cached. Each occurrence gets its own phrase and sense ranking.
-    private var entries: [String: DictionaryEntry] = [:]
+    private let entries = LRUCache<String, DictionaryEntry>(capacity: 512)
+    var cachedCount: Int { entries.count }
+
+    public func releaseCaches(critical: Bool) {
+        entries.trim(to: critical ? 0 : 128)
+        connection?.releaseCachedPages()
+        if critical {
+            analyzer = nil
+            connection = nil
+            opened = false
+        }
+    }
 
     public init(url: URL? = Bundle.main.url(forResource: "English", withExtension: "sqlite"), useSystem: Bool = true) {
         self.url = url
@@ -31,7 +50,7 @@ public actor OfflineDictionary: DictionaryLookingUp {
 
     private func baseEntry(_ word: String, detected: String?) -> DictionaryEntry {
         let key = word + "\0" + (detected ?? "")
-        if let hit = entries[key] { return hit }
+        if let hit = entries.get(key) { return hit }
         let isName = StudyLexicon.isExclusiveName(word)
         let exact = database?.record(word)
         let folded = word.lowercased()
@@ -78,8 +97,7 @@ public actor OfflineDictionary: DictionaryLookingUp {
             value.senses = value.senses.filter { $0.part != .other } + value.senses.filter { $0.part == .other }
         }
         if !Task.isCancelled {
-            if entries.count >= 512 { entries.removeAll(keepingCapacity: true) }
-            entries[key] = value
+            entries.set(value, for: key)
         }
         return value
     }
@@ -110,6 +128,8 @@ public actor OfflineDictionary: DictionaryLookingUp {
         guard word.range(of: #"^[A-Za-z]+(?:'s)?$"#, options: .regularExpression) != nil,
               StudyLexicon.name(word) == nil else { return (nil, nil) }
         let before = context?.before ?? []
+        let tagger = analyzer ?? NLTagger(tagSchemes: [.lemma, .lexicalClass])
+        analyzer = tagger
         let text = (before + [word] + (context?.after ?? [])).joined(separator: " ")
         tagger.string = text
         defer { tagger.string = nil }

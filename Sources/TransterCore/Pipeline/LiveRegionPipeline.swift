@@ -23,7 +23,10 @@ public actor LiveRegionPipeline {
         self.language = language
         self.cache = cache
     }
-    public func stop() { stopped = true }
+    public func stop() async {
+        stopped = true
+        await (capture as? any FrameEventSource)?.stop()
+    }
     private func checkActive() throws {
         if stopped { throw CancellationError() }
         try Task.checkCancellation()
@@ -36,6 +39,8 @@ public actor LiveRegionPipeline {
         defer { running = false }
         var lastError: String?
         var delay = interval
+        let events = await (capture as? any FrameEventSource)?.frameEvents(region: region, excluding: excluding)
+        var changes = events?.makeAsyncIterator()
         while !stopped && !Task.isCancelled {
             do {
                 if let blocks = try await frame(region: region, excluding: excluding, target: target) {
@@ -44,6 +49,15 @@ public actor LiveRegionPipeline {
                 }
                 lastError = nil
                 delay = interval
+                if let lastFrameSequence, changes != nil {
+                    // Ignore the signal for the frame we just consumed. A newer
+                    // one may already be buffered if OCR or translation was slow.
+                    while !stopped && !Task.isCancelled {
+                        guard let next = await changes?.next() else { changes = nil; break }
+                        if next != lastFrameSequence { break }
+                    }
+                    continue
+                }
             } catch is CancellationError { return }
             catch {
                 guard !stopped && !Task.isCancelled else { return }
@@ -51,6 +65,7 @@ public actor LiveRegionPipeline {
                 lastError = error.localizedDescription
                 delay = min(30, max(1, delay * 2))
             }
+            // Screenshot fallback, first-frame warmup and failed frames need a retry timer.
             try? await Task.sleep(for: .seconds(delay))
         }
     }

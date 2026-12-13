@@ -130,3 +130,28 @@ import Testing
     #expect(line.labelFrame.height > definition.labelFrame.height)
     #expect(screen.contains(line.frame))
 }
+
+@Test @MainActor func reusedWordCardMeasuresTheCurrentContentAndClampsAgain() {
+    struct Card: View {
+        let height: CGFloat
+        var body: some View { Text("单词卡").frame(width: 324, height: height) }
+    }
+    let host = WordCardHost<Card, Int>(rootView: nil)
+    let short = host.display(key: 1, maximumHeight: 300) { _ in Card(height: 112) }
+    #expect(short == 112)
+    host.rootView = nil
+    let long = host.display(key: 2, maximumHeight: 300) { Card(height: $0 ?? 502) }
+    #expect(long == 502)
+    #expect(host.rootView?.height == 300)
+    var calls = 0
+    let again = host.display(key: 2, maximumHeight: 260) { limit in
+        calls += 1
+        return Card(height: limit ?? 502)
+    }
+    #expect(calls == 1 && again == 502 && host.rootView?.height == 260)
+    host.resetMeasurement()
+    let resized = host.display(key: 2, maximumHeight: 260) { _ in Card(height: 132) }
+    #expect(resized == 132)
+    let pinned = host.display(key: nil, maximumHeight: 600) { _ in Card(height: 500) }
+    #expect(pinned == 500)
+}

@@ -74,3 +74,19 @@ private actor Echo: Translator {
         Issue.record("Expected HTTP failure")
     } catch { #expect(error.localizedDescription.contains("401")) }
 }
+
+@Test func subtitleSuppressesOnlyRedundantUpdates() async throws {
+    let pipeline = LiveAudioSubtitlePipeline(translator: Echo(), cache: TranslationCache(storageURL: nil),
+                                             source: "en-US", target: "zh-Hans")
+    let first = try #require(await pipeline.receiveIfChanged(.init("Thank you", isFinal: false)))
+    #expect(await pipeline.receiveIfChanged(.init("Thank   you ", isFinal: false)) == nil)
+    #expect(await pipeline.receiveIfChanged(.init(" ", isFinal: true)) == nil)
+    #expect(await pipeline.receive(.init("Thank you", isFinal: false)).first?.id == first.first?.id)
+    let final = TranscriptSegment("Thank you", isFinal: true, audioRange: 0..<1)
+    let done = try #require(await pipeline.receiveIfChanged(final))
+    #expect(done.count == 1 && done[0].isFinal)
+    #expect(await pipeline.receiveIfChanged(final) == nil)
+    let next = try #require(await pipeline.receiveIfChanged(.init("Thank you", isFinal: true, audioRange: 2..<3)))
+    #expect(next.count == 2 && next[0].id != next[1].id)
+    #expect(await pipeline.receiveIfChanged(.init("Thank you", isFinal: true))?.count == 3)
+}
